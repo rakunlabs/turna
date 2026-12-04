@@ -1,4 +1,4 @@
-ARG ALPINE=alpine:3.24.4
+ARG ALPINE=alpine:3.25.0
 
 FROM $ALPINE
 
