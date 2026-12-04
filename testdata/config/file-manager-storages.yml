@@ -1,0 +1,27 @@
+server:
+  entrypoints:
+    http:
+      address: ":8080"
+  http:
+    middlewares:
+      files:
+        file_manager:
+          prefix_path: /files
+          title: Test storages
+          storages:
+            - name: data
+              path: ./testdata/filemanager
+            - name: scratch
+              path: /tmp/turna-scratch
+            - name: data-ro
+              path: ./testdata/filemanager
+              read_only: true
+            # - name: bucket
+            #   backend: gcs
+            #   gcs:
+            #     bucket: my-bucket
+    routers:
+      files:
+        path: /files/*
+        middlewares:
+          - files

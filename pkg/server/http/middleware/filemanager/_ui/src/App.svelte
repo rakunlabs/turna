@@ -99,6 +99,8 @@
 
   const currentDir = $derived(kind === "dir" ? router.path : parentOf(router.path));
   const title = $derived(app.info.title || "Files");
+  const writable = $derived(app.canWrite(currentDir));
+  const storage = $derived(app.storageOf(router.path));
 
   onMount(async () => {
     try {
@@ -216,7 +218,7 @@
     <div class="flex h-8 shrink-0 items-center px-3 pl-4">
       <span class="text-[12px] font-medium text-muted">Folders</span>
       <div class="ml-auto flex gap-0.5">
-        {#if !app.info.read_only}
+        {#if writable}
           <button class="icon-btn" onclick={() => newFile(currentDir)} aria-label="New file" title="New file in {currentDir}">
             <FilePlus class="size-3.5" />
           </button>
@@ -234,7 +236,7 @@
     <nav
       class={["min-h-0 flex-1 overflow-y-auto px-2 pb-4", rootDrop && "ring-2 ring-accent ring-inset"]}
       ondragover={(ev) => {
-        if (app.info.read_only) return;
+        if (!app.canWrite("/")) return;
         const t = ev.dataTransfer?.types ?? [];
         if (!t.includes(DRAG_TYPE) && !t.includes("Files")) return;
         ev.preventDefault();
@@ -260,7 +262,7 @@
         onclick={() => go("/")}
       >
         <HardDrive class="size-4 text-muted" strokeWidth={1.75} />
-        <span>All files</span>
+        <span>{app.multi ? "All storages" : "All files"}</span>
       </button>
       {#if ready}
         <Tree dir="/" />
@@ -298,7 +300,14 @@
         {/each}
       </nav>
       <div class="ml-auto flex shrink-0 items-center gap-1 pl-3 text-[12px] text-muted">
-        {#if app.info.read_only}
+        {#if storage}
+          <span class="max-w-[260px] truncate px-1.5 font-mono text-[11px] text-faint max-md:hidden" title={storage.location}>{storage.location}</span>
+        {/if}
+        {#if app.multi && !storage}
+          <span class="flex items-center gap-1.5 px-1.5" title="Open a storage to work with its files">
+            <span class="max-sm:hidden">{app.info.storages!.length} storages</span>
+          </span>
+        {:else if !writable}
           <span class="flex items-center gap-1.5 px-1.5" title="Files can be viewed but not changed">
             <Lock class="size-3.5" /><span class="max-sm:hidden">Read-only</span>
           </span>

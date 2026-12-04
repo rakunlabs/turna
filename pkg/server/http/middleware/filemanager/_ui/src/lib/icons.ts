@@ -1,4 +1,5 @@
 import {
+  Cloud,
   File,
   FileArchive,
   FileAudio,
@@ -17,9 +18,15 @@ import {
   FileType,
   FileVideo,
   Database,
+  HardDrive,
 } from "@lucide/svelte";
+import type { Storage } from "./api";
 import { binaryGroup, extOf, previewKind } from "./format";
 import { detectLanguage } from "./languages";
+
+export function storageIcon(s: Storage) {
+  return s.backend === "gcs" ? Cloud : HardDrive;
+}
 
 const CODE = new Set([
   "javascript", "typescript", "html", "vue", "svelte", "css", "scss", "less", "go", "python", "rust", "java",

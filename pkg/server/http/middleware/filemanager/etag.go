@@ -58,24 +58,50 @@ func (m *FileManager) initETag() error {
 		return err
 	}
 
-	for i, r := range m.ETagRules {
-		r.Pattern = strings.TrimPrefix(r.Pattern, "/")
-		if r.Pattern == "" || !doublestar.ValidatePattern(r.Pattern) {
-			return fmt.Errorf("etag_rules[%d]: invalid pattern %q", i, r.Pattern)
-		}
-
-		if err := validETagMode(r.ETag); err != nil {
-			return fmt.Errorf("etag_rules[%d]: %w", i, err)
-		}
-
-		m.ETagRules[i] = r
+	rules, err := checkETagRules(m.ETagRules)
+	if err != nil {
+		return err
 	}
+
+	m.ETagRules = rules
 
 	return nil
 }
 
+func checkETagRules(rules []ETagRule) ([]ETagRule, error) {
+	for i, r := range rules {
+		r.Pattern = strings.TrimPrefix(r.Pattern, "/")
+		if r.Pattern == "" || !doublestar.ValidatePattern(r.Pattern) {
+			return nil, fmt.Errorf("etag_rules[%d]: invalid pattern %q", i, r.Pattern)
+		}
+
+		if err := validETagMode(r.ETag); err != nil {
+			return nil, fmt.Errorf("etag_rules[%d]: %w", i, err)
+		}
+
+		rules[i] = r
+	}
+
+	return rules, nil
+}
+
 // etagMode returns the mode for the file at name; the first matching rule wins.
+// With storages the storage's own rules and mode come before the global ones.
 func (m *FileManager) etagMode(name string) string {
+	if mb, ok := m.store.(*mountBackend); ok {
+		if mt, sub, err := mb.resolve(name); err == nil && mt != nil {
+			for _, r := range mt.ETagRules {
+				if doublestar.MatchUnvalidated(r.Pattern, sub) {
+					return r.ETag
+				}
+			}
+
+			if mt.ETag != "" {
+				return mt.ETag
+			}
+		}
+	}
+
 	for _, r := range m.ETagRules {
 		if doublestar.MatchUnvalidated(r.Pattern, name) {
 			return r.ETag

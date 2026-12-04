@@ -4,7 +4,7 @@
   import type { Entry } from "../lib/api";
   import { api } from "../lib/api";
   import { app, router } from "../lib/state.svelte";
-  import { fileIcon } from "../lib/icons";
+  import { fileIcon, storageIcon } from "../lib/icons";
   import { formatRelative, formatDate, formatSize, kindLabel, parentOf } from "../lib/format";
   import { newFile, newFolder, move, remove, upload, collectDrop, dragData, moveInto, DRAG_TYPE } from "../lib/actions";
 
@@ -19,6 +19,7 @@
   let now = $state(Date.now());
 
   const entries = $derived(app.dirs[path]);
+  const writable = $derived(app.canWrite(path));
 
   // FolderView is keyed by path, so this runs once; reloads must not clear what the user typed
   $effect(() => {
@@ -69,7 +70,7 @@
   async function onDrop(ev: DragEvent) {
     ev.preventDefault();
     dragOver = false;
-    if (app.info.read_only || !ev.dataTransfer) return;
+    if (!writable || !ev.dataTransfer) return;
     const moved = dragData(ev);
     if (moved) return moveInto(moved, path);
     await upload(path, await collectDrop(ev.dataTransfer));
@@ -84,6 +85,12 @@
     );
   }
 
+  function storageLabel(p: string) {
+    const s = app.storageOf(p);
+    if (!s) return "Folder";
+    return (s.backend === "gcs" ? "Bucket" : "Directory") + (s.read_only ? " · read-only" : "");
+  }
+
   const sortLabel = (k: typeof sortKey) => (sortKey === k ? (sortAsc ? "ascending" : "descending") : "none");
 </script>
 
@@ -91,7 +98,7 @@
   class="relative flex min-h-0 flex-1 flex-col"
   aria-label="Folder contents"
   ondragover={(ev) => {
-    if (app.info.read_only) return;
+    if (!writable) return;
     const types = ev.dataTransfer?.types ?? [];
     if (!types.includes("Files") && !types.includes(DRAG_TYPE)) return;
     ev.preventDefault();
@@ -108,7 +115,7 @@
       {counts.dirs} folder{counts.dirs === 1 ? "" : "s"} · {counts.files} file{counts.files === 1 ? "" : "s"} · {formatSize(counts.bytes)}
     </span>
     <div class="ml-auto flex items-center gap-1.5">
-      {#if !app.info.read_only}
+      {#if writable}
         <input bind:this={fileInput} type="file" multiple class="hidden" onchange={onPick} />
         <button class="btn" onclick={() => fileInput?.click()}><Upload class="size-3.5" /> Upload</button>
         <button class="btn" onclick={() => newFolder(path)}><FolderPlus class="size-3.5" /> New folder</button>
@@ -132,10 +139,10 @@
         <div>
           <p class="font-medium">This folder is empty</p>
           <p class="mt-0.5 text-muted">
-            {app.info.read_only ? "Nothing has been placed here yet." : "Create a file, or drop files and folders here to upload them."}
+            {!writable ? "Nothing has been placed here yet." : "Create a file, or drop files and folders here to upload them."}
           </p>
         </div>
-        {#if !app.info.read_only}
+        {#if writable}
           <div class="mt-1 flex gap-2">
             <button class="btn" onclick={() => newFolder(path)}><FolderPlus class="size-3.5" /> New folder</button>
             <button class="btn btn-primary" onclick={() => newFile(path)}><FilePlus class="size-3.5" /> New file</button>
@@ -164,13 +171,13 @@
             <tr
               class="group h-9 cursor-pointer border-b border-line/70 transition-colors duration-100 hover:bg-hover"
               onclick={() => open(e)}
-              draggable={!app.info.read_only}
+              draggable={app.canMove(e.path)}
               ondragstart={(ev) => {
                 ev.dataTransfer?.setData(DRAG_TYPE, JSON.stringify({ path: e.path, dir: e.dir }));
                 ev.dataTransfer?.setData("text/plain", app.rawURL(e.path));
               }}
               ondragover={(ev) => {
-                if (!e.dir || app.info.read_only) return;
+                if (!e.dir || !app.canWrite(e.path)) return;
                 ev.preventDefault();
                 ev.stopPropagation();
               }}
@@ -190,7 +197,10 @@
                   class="flex min-w-0 items-center gap-2 outline-offset-2"
                   onclick={(ev) => ev.stopPropagation()}
                 >
-                  {#if e.dir}
+                  {#if app.isStorageRoot(e.path) && app.storageOf(e.path)}
+                    {@const Icon = storageIcon(app.storageOf(e.path)!)}
+                    <Icon class="size-4 shrink-0 text-muted" strokeWidth={1.75} />
+                  {:else if e.dir}
                     <Folder class="size-4 shrink-0 text-muted" strokeWidth={1.75} />
                   {:else}
                     {@const Icon = fileIcon(e.name)}
@@ -199,7 +209,7 @@
                   <span class="truncate">{e.name}</span>
                 </a>
               </td>
-              <td class="text-muted">{e.dir ? "Folder" : kindLabel(e.name, e.type)}</td>
+              <td class="text-muted">{app.isStorageRoot(e.path) ? storageLabel(e.path) : e.dir ? "Folder" : kindLabel(e.name, e.type)}</td>
               <td class="tnum pr-4 text-right text-muted">{e.dir ? "" : formatSize(e.size)}</td>
               <td class="tnum text-muted" title={formatDate(e.mod_time)}>{formatRelative(e.mod_time, now)}</td>
               <td class="pr-3">
@@ -216,7 +226,7 @@
                       <Download class="size-3.5" />
                     </a>
                   {/if}
-                  {#if !app.info.read_only}
+                  {#if app.canMove(e.path)}
                     <button
                       class="icon-btn"
                       onclick={(ev) => (ev.stopPropagation(), move(e))}

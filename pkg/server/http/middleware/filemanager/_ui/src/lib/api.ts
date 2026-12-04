@@ -10,12 +10,21 @@ export type Entry = {
   etag_mode?: "weak" | "strong" | "hash";
 };
 
+export type Storage = {
+  name: string;
+  backend: "os" | "gcs";
+  location: string;
+  read_only: boolean;
+};
+
 export type Info = {
   title: string;
   read_only: boolean;
   prefix: string;
   raw_path: string;
   max_upload_size: number;
+  /** Set when several directories or buckets are mounted, each as a top level folder. */
+  storages?: Storage[];
 };
 
 export class ApiError extends Error {

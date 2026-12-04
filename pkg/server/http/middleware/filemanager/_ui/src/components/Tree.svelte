@@ -2,7 +2,7 @@
   import { ChevronRight, Folder, FolderOpen, LoaderCircle } from "@lucide/svelte";
   import type { Entry } from "../lib/api";
   import { app, router } from "../lib/state.svelte";
-  import { fileIcon } from "../lib/icons";
+  import { fileIcon, storageIcon } from "../lib/icons";
   import { DRAG_TYPE, dragData, moveInto, collectDrop, upload, leaveDirty } from "../lib/actions";
   import Tree from "./Tree.svelte";
 
@@ -17,6 +17,10 @@
   let dropTarget = $state<string | null>(null);
 
   function iconFor(e: Entry) {
+    if (app.isStorageRoot(e.path)) {
+      const s = app.storageOf(e.path);
+      if (s) return storageIcon(s);
+    }
     return fileIcon(e.name);
   }
 
@@ -49,8 +53,8 @@
     }
   }
 
-  function canDrop(ev: DragEvent) {
-    return !app.info.read_only && (ev.dataTransfer?.types.includes(DRAG_TYPE) || ev.dataTransfer?.types.includes("Files"));
+  function canDrop(target: string, ev: DragEvent) {
+    return app.canWrite(target) && (ev.dataTransfer?.types.includes(DRAG_TYPE) || ev.dataTransfer?.types.includes("Files"));
   }
 
   async function onDrop(target: string, ev: DragEvent) {
@@ -72,7 +76,7 @@
 {#if entries}
   <ul role={depth === 0 ? "tree" : "group"} aria-label={depth === 0 ? "Files" : undefined}>
     {#each entries as e (e.path)}
-      {@const Icon = e.dir ? (app.expanded[e.path] ? FolderOpen : Folder) : iconFor(e)}
+      {@const Icon = e.dir && !app.isStorageRoot(e.path) ? (app.expanded[e.path] ? FolderOpen : Folder) : iconFor(e)}
       {@const active = router.path === e.path}
       <li role="treeitem" aria-expanded={e.dir ? !!app.expanded[e.path] : undefined} aria-selected={active}>
         <!-- svelte-ignore a11y_no_static_element_interactions, a11y_no_noninteractive_tabindex -->
@@ -85,14 +89,14 @@
             dropTarget === e.path && "ring-2 ring-accent ring-inset",
                       ]}
           style:padding-left="{8 + depth * 14}px"
-          draggable={!app.info.read_only}
+          draggable={app.canMove(e.path)}
           ondragstart={(ev) => {
             ev.dataTransfer?.setData(DRAG_TYPE, JSON.stringify({ path: e.path, dir: e.dir }));
             ev.dataTransfer?.setData("text/plain", app.rawURL(e.path));
             if (ev.dataTransfer) ev.dataTransfer.effectAllowed = "move";
           }}
           ondragover={(ev) => {
-            if (!e.dir || !canDrop(ev)) return;
+            if (!e.dir || !canDrop(e.path, ev)) return;
             ev.preventDefault();
             ev.stopPropagation();
             dropTarget = e.path;
@@ -101,7 +105,7 @@
           ondrop={(ev) => e.dir && onDrop(e.path, ev)}
           onclick={() => open(e)}
           onkeydown={(ev) => (ev.key === "Enter" ? open(e) : onKey(e, ev))}
-          title={e.path}
+          title={app.isStorageRoot(e.path) ? `${e.path} · ${app.storageOf(e.path)?.location ?? ""}` : e.path}
         >
           {#if e.dir}
             <button

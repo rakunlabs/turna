@@ -140,6 +140,9 @@ type FileManager struct {
 	Path string `cfg:"path"`
 	// GCS configures the "gcs" backend.
 	GCS GCS `cfg:"gcs"`
+	// Storages manages several directories and buckets at once, each as a top
+	// level folder. It replaces Backend, Path and GCS.
+	Storages []Storage `cfg:"storages"`
 	// PrefixPath is stripped from the request path before lookup.
 	PrefixPath string `cfg:"prefix_path"`
 	// ReadOnly disables every write operation.
@@ -180,11 +183,39 @@ type apiError struct {
 }
 
 type infoResponse struct {
-	Title    string `json:"title"`
+	Title    string        `json:"title"`
+	ReadOnly bool          `json:"read_only"`
+	Prefix   string        `json:"prefix"`
+	RawPath  string        `json:"raw_path"`
+	MaxSize  int64         `json:"max_upload_size"`
+	Storages []storageInfo `json:"storages,omitempty"`
+}
+
+type storageInfo struct {
+	Name     string `json:"name"`
+	Backend  string `json:"backend"`
+	Location string `json:"location"`
 	ReadOnly bool   `json:"read_only"`
-	Prefix   string `json:"prefix"`
-	RawPath  string `json:"raw_path"`
-	MaxSize  int64  `json:"max_upload_size"`
+}
+
+func (m *FileManager) storagesInfo() []storageInfo {
+	mb, ok := m.store.(*mountBackend)
+	if !ok {
+		return nil
+	}
+
+	out := make([]storageInfo, 0, len(mb.mounts))
+	for _, mt := range mb.mounts {
+		s := storageInfo{Name: mt.Name, Backend: backendOS, Location: mt.Path, ReadOnly: mt.ReadOnly}
+		if mt.Backend == backendGCS {
+			s.Backend = backendGCS
+			s.Location = "gs://" + path.Join(mt.GCS.Bucket, mt.GCS.Prefix)
+		}
+
+		out = append(out, s)
+	}
+
+	return out
 }
 
 type moveRequest struct {
@@ -253,32 +284,86 @@ func (m *FileManager) Middleware() (func(http.Handler) http.Handler, error) {
 }
 
 func (m *FileManager) newBackend() (backend, error) {
-	switch m.Backend {
-	case "", backendOS:
-		if m.Path == "" {
-			return nil, errors.New("path is required")
-		}
+	var gcsClient *storage.Client
 
-		store, err := newOSBackend(m.Path)
-		if err != nil {
-			return nil, fmt.Errorf("open path: %w", err)
-		}
+	open := func(kind, dir string, gcs GCS) (backend, error) {
+		switch kind {
+		case "", backendOS:
+			if dir == "" {
+				return nil, errors.New("path is required")
+			}
 
-		return store, nil
-	case backendGCS:
-		if m.GCS.Bucket == "" {
-			return nil, errors.New("gcs.bucket is required")
-		}
+			store, err := newOSBackend(dir)
+			if err != nil {
+				return nil, fmt.Errorf("open path: %w", err)
+			}
 
-		client, err := storage.NewClient(context.Background())
-		if err != nil {
-			return nil, fmt.Errorf("create storage client: %w", err)
-		}
+			return store, nil
+		case backendGCS:
+			if gcs.Bucket == "" {
+				return nil, errors.New("gcs.bucket is required")
+			}
 
-		return newGCSBackend(client.Bucket(m.GCS.Bucket), m.GCS.Prefix), nil
-	default:
-		return nil, fmt.Errorf("unsupported backend %q, use %q or %q", m.Backend, backendOS, backendGCS)
+			if gcsClient == nil {
+				client, err := storage.NewClient(context.Background())
+				if err != nil {
+					return nil, fmt.Errorf("create storage client: %w", err)
+				}
+
+				gcsClient = client
+			}
+
+			return newGCSBackend(gcsClient.Bucket(gcs.Bucket), gcs.Prefix), nil
+		default:
+			return nil, fmt.Errorf("unsupported backend %q, use %q or %q", kind, backendOS, backendGCS)
+		}
 	}
+
+	if len(m.Storages) == 0 {
+		return open(m.Backend, m.Path, m.GCS)
+	}
+
+	if m.Backend != "" || m.Path != "" || m.GCS.Bucket != "" {
+		return nil, errors.New("use either storages or backend, path and gcs")
+	}
+
+	mounts := make([]*mount, 0, len(m.Storages))
+	seen := make(map[string]bool, len(m.Storages))
+
+	for i, s := range m.Storages {
+		if s.Name == "" || s.Name == "." || s.Name == ".." || strings.ContainsAny(s.Name, "/\\") {
+			return nil, fmt.Errorf("storages[%d]: invalid name %q", i, s.Name)
+		}
+
+		if seen[s.Name] {
+			return nil, fmt.Errorf("storages[%d]: duplicate name %q", i, s.Name)
+		}
+
+		seen[s.Name] = true
+
+		if s.ETag != "" {
+			if err := validETagMode(s.ETag); err != nil {
+				return nil, fmt.Errorf("storages[%d]: %w", i, err)
+			}
+		}
+
+		rules, err := checkETagRules(s.ETagRules)
+		if err != nil {
+			return nil, fmt.Errorf("storages[%d]: %w", i, err)
+		}
+
+		s.ETagRules = rules
+		s.ReadOnly = s.ReadOnly || m.ReadOnly
+
+		store, err := open(s.Backend, s.Path, s.GCS)
+		if err != nil {
+			return nil, fmt.Errorf("storages[%d] %s: %w", i, s.Name, err)
+		}
+
+		mounts = append(mounts, &mount{Storage: s, store: store})
+	}
+
+	return newMountBackend(mounts), nil
 }
 
 func (m *FileManager) serveHTTP(w http.ResponseWriter, r *http.Request) {
@@ -429,6 +514,7 @@ func (m *FileManager) serveAPI(w http.ResponseWriter, r *http.Request, api strin
 			Prefix:   m.PrefixPath,
 			RawPath:  rawPath,
 			MaxSize:  m.MaxUploadSize,
+			Storages: m.storagesInfo(),
 		})
 	case "list":
 		m.apiList(w, r)
@@ -838,6 +924,10 @@ func writeFSError(w http.ResponseWriter, err error, asJSON bool) {
 	var maxErr *http.MaxBytesError
 
 	switch {
+	case errors.Is(err, errReadOnly):
+		status, msg = http.StatusForbidden, "storage is read-only"
+	case errors.Is(err, errTopLevel):
+		status, msg = http.StatusForbidden, "the top level holds only the storages"
 	case errors.Is(err, fs.ErrNotExist):
 		status, msg = http.StatusNotFound, "not found"
 	case errors.Is(err, fs.ErrPermission):

@@ -1,4 +1,4 @@
-import { api, type Entry, type Info } from "./api";
+import { api, type Entry, type Info, type Storage } from "./api";
 
 type Toast = { id: number; kind: "ok" | "error"; text: string };
 
@@ -17,6 +17,34 @@ class AppState {
 
   rawURL(path: string): string {
     return `${location.origin}${this.info.prefix}${this.info.raw_path}${encodeURI(path)}`;
+  }
+
+  get multi(): boolean {
+    return !!this.info.storages?.length;
+  }
+
+  /** The storage a path belongs to, null without storages or at the top level. */
+  storageOf(path: string): Storage | null {
+    if (!this.multi) return null;
+    const name = path.split("/")[1];
+    return this.info.storages!.find((s) => s.name === name) ?? null;
+  }
+
+  isStorageRoot(path: string): boolean {
+    return this.multi && path.split("/").filter(Boolean).length === 1;
+  }
+
+  /** Whether files can be created or changed in path, a folder or a file. */
+  canWrite(path: string): boolean {
+    if (this.info.read_only) return false;
+    if (!this.multi) return true;
+    const s = this.storageOf(path);
+    return !!s && !s.read_only;
+  }
+
+  /** Whether the entry at path itself can be moved, renamed or deleted. */
+  canMove(path: string): boolean {
+    return this.canWrite(path) && !this.isStorageRoot(path);
   }
 
   async loadDir(path: string, force = false): Promise<Entry[]> {

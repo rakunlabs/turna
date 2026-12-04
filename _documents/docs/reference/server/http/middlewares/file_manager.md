@@ -79,6 +79,7 @@ The ETag matters when a range request depends on an earlier one: a resumed downl
 | `path` | | Directory to manage. Created when missing. Required with the `os` backend. |
 | `gcs.bucket` | | Bucket name. Required with the `gcs` backend. |
 | `gcs.prefix` | | Folder inside the bucket that holds the files, e.g. `files`. Default is the bucket root. |
+| `storages` | | Several directories and buckets in one UI, each as a top level folder. Replaces `backend`, `path` and `gcs`, see [Multiple storages](#multiple-storages). |
 | `prefix_path` | | Prefix stripped from the request path before lookup. Requests outside it return `404`. |
 | `read_only` | `false` | Disable saving, creating, uploading, moving and deleting. |
 | `disable_ui` | `false` | Serve only the raw files under `/raw/`; the UI and the API return `404`. |
@@ -111,6 +112,52 @@ A bucket has no real folders, so they are mapped onto object names:
 - Moving or renaming a folder copies and deletes every object below it, one by one. It is not atomic: if it fails halfway, some objects are at the old place and some at the new one. Large folders take a while.
 - Folders have no modification time.
 - Reads stay on the version of the object that was opened, and the content type is set from the file extension.
+
+## Multiple storages
+
+`storages` puts several directories and buckets in one file manager. Each one is a top level folder named after `name`, so its files are at `/<name>/...` in the UI, the API and the raw path:
+
+```yaml
+file_manager:
+  prefix_path: /files
+  storages:
+    - name: local
+      path: /srv/files
+    - name: assets
+      backend: gcs
+      gcs:
+        bucket: my-assets
+        prefix: public
+      etag: strong
+    - name: backups
+      backend: gcs
+      gcs:
+        bucket: my-backups
+      read_only: true
+```
+
+| Request | Result |
+| --- | --- |
+| `GET /files/raw/local/configs/app.json` | `/srv/files/configs/app.json` |
+| `GET /files/raw/assets/logo.png` | Object `public/logo.png` in `my-assets`. |
+| `GET /files/api/list?path=/` | The storages, as folders. |
+
+Each storage takes these fields:
+
+| Field | Default | Description |
+| --- | --- | --- |
+| `name` | | Top level folder name. Required, unique, without `/`. |
+| `backend` | `os` | `os` or `gcs`. |
+| `path` | | Directory, required with `os`. |
+| `gcs.bucket`, `gcs.prefix` | | Bucket and folder inside it, `bucket` is required with `gcs`. |
+| `read_only` | `false` | Disable writes in this storage. The file manager's `read_only` applies to every storage. |
+| `etag` | the file manager's `etag` | ETag mode for this storage. |
+| `etag_rules` | | Checked before the file manager's `etag_rules`; patterns are relative to the storage, e.g. `videos/**`. |
+
+- The top level holds only the storages: files and folders cannot be created there, and storages cannot be renamed, moved or deleted.
+- Moving within a storage works as with a single backend. Moving between storages (a folder from a bucket to a directory, or between two buckets) copies every file and then deletes the source; it is not atomic and a failure can leave files at both places.
+- All buckets use the same Application Default Credentials; the account needs access to each of them.
+- The UI shows a disk or cloud icon per storage, its location in the header, and hides write actions in read-only storages.
 
 ## UI
 
@@ -166,7 +213,7 @@ The UI uses a small JSON API under `{prefix_path}/api/`. Write endpoints return 
 
 | Method | Endpoint | Description |
 | --- | --- | --- |
-| `GET` | `info` | UI settings: title, read-only flag, prefix and raw path. |
+| `GET` | `info` | UI settings: title, read-only flag, prefix and raw path; with `storages` also each storage's name, backend, location and read-only flag. |
 | `GET` | `list?path=/dir` | Directory entries, folders first. |
 | `GET` | `stat?path=/x` | One entry. For files it also has `etag` and `etag_mode`, and the `ETag` header. |
 | `GET` | `file?path=/x[&download]` | File content. |

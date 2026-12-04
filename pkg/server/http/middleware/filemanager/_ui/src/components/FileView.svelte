@@ -62,7 +62,7 @@
   let liveText = $state("");
   let token = 0;
 
-  const readOnly = $derived(app.info.read_only);
+  const readOnly = $derived(!app.canWrite(path));
   const etagHelp: Record<string, string> = {
     weak: "from modified time and size",
     strong: "from modified time and size, downloads can resume",
