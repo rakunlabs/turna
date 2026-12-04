@@ -40,7 +40,7 @@
     "@lezer/highlight": "^1.2.5",
     "@lucide/svelte": "^1.57.0",
     "codemirror": "^6.0.2",
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.1",
     "marked": "^18.1.1",
     "yaml": "^2.9.1"
   },
