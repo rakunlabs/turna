@@ -56,7 +56,7 @@ func (d *fakeDirectory) serve(conn net.Conn) {
 		}
 
 		dn := req.Children[1].Value.(string)
-		password := string(req.Children[2].Data.Bytes())
+		password := req.Children[2].Data.String()
 
 		code := int64(goldap.LDAPResultInvalidCredentials)
 		if want, ok := d.users[dn]; ok && want == password {

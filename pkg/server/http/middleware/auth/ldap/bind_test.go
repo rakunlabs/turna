@@ -26,7 +26,7 @@ func fakeBindServer(t *testing.T, server net.Conn) <-chan [2]string {
 
 		msgID := packet.Children[0].Value
 		req := packet.Children[1]
-		got <- [2]string{req.Children[1].Value.(string), string(req.Children[2].Data.Bytes())}
+		got <- [2]string{req.Children[1].Value.(string), req.Children[2].Data.String()}
 
 		resp := ber.Encode(ber.ClassUniversal, ber.TypeConstructed, ber.TagSequence, nil, "")
 		resp.AppendChild(ber.NewInteger(ber.ClassUniversal, ber.TypePrimitive, ber.TagInteger, msgID, ""))
