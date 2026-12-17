@@ -78,6 +78,63 @@ func TestRuleRouterRootWildcardIncludesRoot(t *testing.T) {
 	}
 }
 
+// An encoded slash is a separator when a rule is selected, so a path guarded
+// by "/admin/*" can not reach the broader "/*" rule by spelling its slashes
+// as %2F. The handler, and so the upstream, still gets the path as sent.
+func TestRuleRouterEncodedSlash(t *testing.T) {
+	router := NewRuleRouter()
+	selection := RuleSelection{Entrypoint: "web"}
+	router.SetRule(selection)
+	mux := router.GetMux(selection)
+
+	echo := func(name string) stdhttp.Handler {
+		return stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+			_, _ = w.Write([]byte(name + " " + r.URL.EscapedPath() + " " + r.PathValue("id")))
+		})
+	}
+	mux.Handle("/admin/*", echo("admin"))
+	mux.Handle("/items/{id}", echo("item"))
+	mux.Handle("/*", echo("public"))
+
+	for _, tc := range []struct{ target, want string }{
+		{"/admin/users", "admin /admin/users "},
+		{"/admin%2Fusers", "admin /admin%2Fusers "},
+		{"/admin%2fusers", "admin /admin%2fusers "},
+		{"/x/..%2Fadmin", "public /x/..%2Fadmin "},
+		{"/items/a", "item /items/a a"},
+		{"/items/a%2Fb", "public /items/a%2Fb "},
+		{"/caf%C3%A9%2Fx", "public /caf%C3%A9%2Fx "},
+	} {
+		rec := httptest.NewRecorder()
+		router.Serve("web").ServeHTTP(rec, httptest.NewRequest(stdhttp.MethodGet, tc.target, nil))
+
+		if got := rec.Body.String(); got != tc.want {
+			t.Errorf("%s = %q, want %q", tc.target, got, tc.want)
+		}
+	}
+}
+
+// A middleware mounted on a rule may route again with its own ada.Mux, which
+// sees the escaped path: the auth UI sends URL client IDs as one segment.
+func TestRuleRouterEncodedSlashReachesInnerMux(t *testing.T) {
+	inner := ada.NewMux()
+	inner.GET("/auth/v1/oauth/clients/{id}", func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		_, _ = w.Write([]byte(r.PathValue("id")))
+	})
+
+	router := NewRuleRouter()
+	selection := RuleSelection{Entrypoint: "web"}
+	router.SetRule(selection)
+	router.GetMux(selection).Handle("/auth/*", inner)
+
+	rec := httptest.NewRecorder()
+	router.Serve("web").ServeHTTP(rec, httptest.NewRequest(stdhttp.MethodGet, "/auth/v1/oauth/clients/https%3A%2F%2Fclaude.ai%2Fx", nil))
+
+	if got := rec.Body.String(); rec.Code != stdhttp.StatusOK || got != "https://claude.ai/x" {
+		t.Fatalf("status %d, id %q", rec.Code, got)
+	}
+}
+
 // Host names are case insensitive and may end with a dot.
 func TestRuleRouterHostNormalization(t *testing.T) {
 	router := NewRuleRouter()

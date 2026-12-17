@@ -1,8 +1,10 @@
 package http
 
 import (
+	"context"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync/atomic"
 
@@ -84,8 +86,60 @@ func (s *RuleRouter) match(host, entrypoint string) RouterHandler {
 func (s *RuleRouter) SetRule(selection RuleSelection) {
 	selection.Host = hostSanitizer(selection.Host)
 	if _, ok := s.ruleMux[selection]; !ok {
-		s.ruleMux[selection] = ada.NewMux()
+		s.ruleMux[selection] = newDecodedMux()
 	}
+}
+
+// decodedMux selects routes on the decoded path, so an encoded slash counts
+// as a separator: GET /admin%2Fusers is routed through "/admin/*" and the
+// middlewares guarding it. ada.Mux on its own keeps "%2F" inside a segment,
+// which would hand that request to a broader route such as "/*" while an
+// upstream that decodes %2F still serves /admin/users. Routes here are path
+// rules for a proxy, not resource names, so they follow the decoded form.
+//
+// Handlers still get the request URL as received, so the escaped path is
+// what is forwarded upstream.
+type decodedMux struct {
+	*ada.Mux
+}
+
+func newDecodedMux() decodedMux {
+	return decodedMux{Mux: ada.NewMux()}
+}
+
+func (m decodedMux) Handle(pattern string, handler http.Handler, middlewares ...func(http.Handler) http.Handler) {
+	m.Mux.Handle(pattern, restoreURL(handler), middlewares...)
+}
+
+func (m decodedMux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.RawPath == "" {
+		m.Mux.ServeHTTP(w, r)
+
+		return
+	}
+
+	u := *r.URL
+	u.RawPath = ""
+
+	r2 := r.WithContext(context.WithValue(r.Context(), originalURLKey{}, r.URL))
+	r2.URL = &u
+
+	m.Mux.ServeHTTP(w, r2)
+}
+
+type originalURLKey struct{}
+
+// restoreURL puts back the URL decodedMux matched without, keeping only the
+// copy's path values and pattern.
+func restoreURL(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if orig, ok := r.Context().Value(originalURLKey{}).(*url.URL); ok {
+			u := *orig
+			r.URL = &u
+		}
+
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (s *RuleRouter) GetMux(r RuleSelection) RouterHandler {

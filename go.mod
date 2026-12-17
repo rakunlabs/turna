@@ -55,11 +55,11 @@ require (
 	github.com/oschwald/maxminddb-golang/v2 v2.9.1
 	github.com/pkg/sftp v1.13.13
 	github.com/quic-go/quic-go v0.66.0
-	github.com/rakunlabs/ada v0.5.4
-	github.com/rakunlabs/ada/handler/swagger v0.5.4
-	github.com/rakunlabs/ada/middleware/auth v0.5.4
-	github.com/rakunlabs/ada/middleware/encoding v0.5.4
-	github.com/rakunlabs/ada/middleware/telemetry v0.5.4
+	github.com/rakunlabs/ada v0.6.0
+	github.com/rakunlabs/ada/handler/swagger v0.6.0
+	github.com/rakunlabs/ada/middleware/auth v0.6.0
+	github.com/rakunlabs/ada/middleware/encoding v0.6.0
+	github.com/rakunlabs/ada/middleware/telemetry v0.6.0
 	github.com/rakunlabs/cache v0.5.0
 	github.com/rakunlabs/cache/store/redis v0.5.2
 	github.com/rakunlabs/chu v0.5.4
