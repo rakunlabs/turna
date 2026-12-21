@@ -5,10 +5,14 @@ allowBuilds:
   tree-sitter: false
   tree-sitter-json: false
 
+minimumReleaseAgeExclude:
+  - vite@8.4.5
+
 # swagger-ui 5.34 calls ReactDOM.createRoot from the default "react-dom"
 # export, which React 19 no longer provides ("o is not a function").
 overrides:
   react: ^18.3.1
   react-dom: ^18.3.1
-  # GHSA for minimatch globparts amplification, fixed in 11.0.1.
-  'minimatch@>=7.0.0 <11.0.1': ^11.0.8
+  # GHSA for minimatch globparts amplification, fixed in 11.0.1; 11.0.10 fixes GHSA-3924-r96c-gp9w.
+  'minimatch@>=7.0.0 <11.0.10': ^11.0.10
+  'semver@>=7.0.0 <7.8.6': ^7.8.6

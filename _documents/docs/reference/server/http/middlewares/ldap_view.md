@@ -171,6 +171,6 @@ docker run --rm -p 1389:1389 \
 make run CONFIG_FILE=testdata/config/ldap-view.yml
 ```
 
-Open <http://localhost:8080/ldap/>, then log in as `alice` / `alicepw`, anonymously, or as `cn=admin,dc=example,dc=org` / `adminpw`.
+Open `http://localhost:8080/ldap/`, then log in as `alice` / `alicepw`, anonymously, or as `cn=admin,dc=example,dc=org` / `adminpw`.
 
 The UI source is in `pkg/server/http/middleware/ldapview/_ui` and is built with `pnpm install && pnpm build`. `pnpm check` runs svelte-check with TypeScript 7 (`--tsgo`).

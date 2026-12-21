@@ -1,7 +1,15 @@
 allowBuilds:
   esbuild: true
   svelte-preprocess: true
+  # Optional native file watcher pulled in by sass; builds work without it.
+  '@parcel/watcher': false
 
-# GHSA for minimatch globparts amplification, fixed in 11.0.1.
 overrides:
-  'minimatch@>=7.0.0 <11.0.1': ^11.0.8
+  # GHSA for minimatch globparts amplification, fixed in 11.0.1; 11.0.10 fixes GHSA-3924-r96c-gp9w.
+  'minimatch@>=7.0.0 <11.0.10': ^11.0.10
+  # Dev-only transitive fixes (eslint, vite-plugin-html, gh-pages, terser).
+  'cross-spawn@<7.1.1': ^7.1.1
+  'css-what@<8.1.0': ^8.1.0
+  'semver@>=7.0.0 <7.8.6': ^7.8.6
+  'semver@<6.3.2': ^6.3.2
+  'terser@<5.51.3': ^5.51.3
