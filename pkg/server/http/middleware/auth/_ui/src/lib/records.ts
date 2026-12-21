@@ -34,6 +34,22 @@ export function fieldList(value: unknown) {
   return splitValues(fieldText(value));
 }
 
+/** LDAP uses Go duration syntax plus days and weeks. Empty means default. */
+export function validLDAPDuration(value: unknown) {
+  if (value == null || value === "") return true;
+  if (typeof value !== "string") return false;
+  const units: Record<string, number> = { ns: 1, us: 1e3, µs: 1e3, μs: 1e3, ms: 1e6, s: 1e9, m: 60e9, h: 3600e9, d: 86400e9, w: 604800e9 };
+  const part = /(\d+(?:\.\d*)?|\.\d+)(ns|[uµμm]s|s|m|h|d|w)/y;
+  part.lastIndex = value.startsWith("+") ? 1 : 0;
+  let nanos = 0;
+  while (part.lastIndex < value.length) {
+    const match = part.exec(value);
+    if (!match) return false;
+    nanos += Math.floor(Number(match[1]) * units[match[2]]);
+  }
+  return nanos >= 1000 && nanos < 2 ** 63;
+}
+
 export function validateJSON(value: string) {
   try {
     const parsed = JSON.parse(value);

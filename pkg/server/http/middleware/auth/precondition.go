@@ -79,6 +79,10 @@ func checkWriteCondition(ctx context.Context, tx *sql.Tx, table, key, id string)
 }
 
 func writeError(w http.ResponseWriter, err error, message string) {
+	if errors.Is(err, errLDAPConfig) {
+		httputil.HandleError(w, httputil.NewError(err.Error(), err, http.StatusBadRequest))
+		return
+	}
 	if errors.Is(err, errPrecondition) {
 		httputil.HandleError(w, httputil.NewError(message, err, http.StatusPreconditionFailed))
 		return

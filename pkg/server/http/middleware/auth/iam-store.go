@@ -1429,29 +1429,55 @@ func (s *Store) DeleteLMap(ctx context.Context, name string) error {
 
 // EnsureLMaps creates missing roles and lmaps for the given LDAP groups.
 func (s *Store) EnsureLMaps(ctx context.Context, checks []data.LMapCheckCreate) error {
+	return s.ensureLDAPMaps(ctx, "", checks)
+}
+
+func (s *Store) ensureLDAPMaps(ctx context.Context, source string, checks []data.LMapCheckCreate) error {
 	if len(checks) == 0 {
 		return nil
 	}
 
 	createdAt := time.Now().Format(time.RFC3339)
 	userName := data.CtxUserName(ctx)
+	names := make([]string, len(checks))
+	for i, check := range checks {
+		names[i] = check.Name
+	}
 
 	_, err := s.writeTx(ctx, "lmaps", "sync", "ldap", func(tx *sql.Tx) error {
-		changed := false
-		for _, check := range checks {
-			var found string
-			err := tx.QueryRowContext(ctx, `SELECT name FROM auth_lmaps WHERE name = $1`, check.Name).Scan(&found)
-			if err == nil {
-				continue
-			}
-			if !errors.Is(err, sql.ErrNoRows) {
+		if _, err := tx.ExecContext(ctx, `LOCK TABLE auth_lmaps IN SHARE ROW EXCLUSIVE MODE`); err != nil {
+			return err
+		}
+		// Avoid a database round trip per existing group while holding the map lock.
+		rows, err := tx.QueryContext(ctx, `SELECT name FROM auth_lmaps WHERE name=ANY($1)`, pq.Array(names))
+		if err != nil {
+			return err
+		}
+		existing := make(map[string]bool, len(names))
+		for rows.Next() {
+			var name string
+			if err := rows.Scan(&name); err != nil {
+				rows.Close()
 				return err
 			}
+			existing[name] = true
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		rows.Close()
+		changed := false
+		for _, check := range checks {
+			if existing[check.Name] {
+				continue
+			}
+			existing[check.Name] = true
 
 			// find or create role with the same name
 			var roleID string
 			err = tx.QueryRowContext(ctx, `SELECT id FROM auth_roles WHERE name = $1`, check.Name).Scan(&roleID)
-			if errors.Is(err, sql.ErrNoRows) {
+			createdRole := errors.Is(err, sql.ErrNoRows)
+			if createdRole {
 				role := data.Role{
 					ID:          ulid.Make().String(),
 					Name:        check.Name,
@@ -1481,7 +1507,29 @@ func (s *Store) EnsureLMaps(ctx context.Context, checks []data.LMapCheckCreate) 
 			if err := s.txUpsertLMap(ctx, tx, &lmap); err != nil {
 				return fmt.Errorf("failed to create lmap %s; %w", lmap.Name, err)
 			}
+			if source != "" {
+				if _, err := tx.ExecContext(ctx, `INSERT INTO auth_ldap_groups(source_key,name,map_revision,role_revision)
+					SELECT $1,m.name,m.revision,CASE WHEN $3 THEN r.revision END
+					FROM auth_lmaps m JOIN auth_roles r ON r.name=m.name WHERE m.name=$2`, source, check.Name, createdRole); err != nil {
+					return err
+				}
+			}
 			changed = true
+		}
+		// Even a single-user lookup can prove presence, never absence.
+		if source != "" {
+			res, err := tx.ExecContext(ctx, `INSERT INTO auth_ldap_groups(source_key,name)
+				SELECT $1,name FROM auth_ldap_groups WHERE map_revision IS NOT NULL AND name=ANY($2)
+				ON CONFLICT(source_key,name) DO UPDATE SET missing_since=NULL, config_revision=NULL, confirmed=false, prune_role=false
+				WHERE auth_ldap_groups.missing_since IS NOT NULL`, source, pq.Array(names))
+			if err != nil {
+				return err
+			}
+			n, err := res.RowsAffected()
+			if err != nil {
+				return err
+			}
+			changed = changed || n > 0
 		}
 
 		if !changed {

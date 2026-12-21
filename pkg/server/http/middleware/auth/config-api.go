@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/rakunlabs/turna/pkg/server/http/httputil"
 )
@@ -25,6 +26,44 @@ func (m *Auth) ListOAuthClients(w http.ResponseWriter, r *http.Request) {
 
 func (m *Auth) GetOAuthClient(w http.ResponseWriter, r *http.Request) {
 	m.getConfigResource(w, r, m.store.GetOAuthClient, "cannot get oauth client")
+}
+
+type OAuthClientSecret struct {
+	ClientSecret string `json:"client_secret"`
+}
+
+// Reveal only the selected revision, never the rest of the decrypted config.
+// Bootstrap and anonymous management access do not identify an administrator.
+func (m *Auth) revealOAuthClientSecret(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if requestPrincipal(r) == "" || strings.TrimSpace(m.cache.Snapshot().Admin.GetPermission()) == "" {
+		httputil.HandleError(w, httputil.NewError("an authenticated administrator is required", nil, http.StatusForbidden))
+		return
+	}
+	condition, _ := r.Context().Value(writeConditionKey{}).(writeCondition)
+	if condition.revision == "" {
+		httputil.HandleError(w, httputil.NewError("If-Match is required", nil, http.StatusPreconditionRequired))
+		return
+	}
+	client, err := m.store.GetOAuthClient(r.Context(), r.PathValue("id"))
+	if errors.Is(err, ErrNotFound) {
+		httputil.HandleError(w, httputil.NewError("client not found", nil, http.StatusNotFound))
+		return
+	}
+	if err != nil {
+		httputil.HandleError(w, httputil.NewError("cannot load client", nil, http.StatusInternalServerError))
+		return
+	}
+	if client.Revision != condition.revision {
+		writeError(w, errPrecondition, "reload the client before viewing its secret")
+		return
+	}
+	var secret OAuthClientSecret
+	if err := json.Unmarshal(client.Config, &secret); err != nil || secret.ClientSecret == "" {
+		httputil.HandleError(w, httputil.NewError("no client secret available", nil, http.StatusNotFound))
+		return
+	}
+	httputil.JSON(w, http.StatusOK, Response[OAuthClientSecret]{Payload: secret})
 }
 
 func (m *Auth) PutOAuthClient(w http.ResponseWriter, r *http.Request) {

@@ -1,5 +1,6 @@
 <script lang="ts">
   import Section from "../ui/Section.svelte";
+  import ClientSecretField from "./ClientSecretField.svelte";
   import TemporaryAccessPanel from "./TemporaryAccessPanel.svelte";
   import PasskeyPanel from "./PasskeyPanel.svelte";
   import FederatedIdentityPanel from "./FederatedIdentityPanel.svelte";
@@ -7,7 +8,7 @@
   import ConfigPinned from "../ui/ConfigPinned.svelte";
   import HeldEntry from "../ui/HeldEntry.svelte";
   import { session } from "../../lib/state/session.svelte";
-  import { splitValues } from "../../lib/records";
+  import { splitValues, validLDAPDuration } from "../../lib/records";
   import { editor } from "../../lib/state/editor.svelte";
 
   /**
@@ -66,6 +67,14 @@
   const redisTLS = $derived(editor.getPathBool(["code_store", "redis", "tls", "enabled"]));
   const localUser = $derived(editor.getBool("local", true));
   const resources = $derived(editor.resources());
+
+  function disableCleanup() {
+    const record = editor.record();
+    record.prune_groups = false;
+    record.prune_roles = false;
+    if (!validLDAPDuration(record.prune_after)) delete record.prune_after;
+    editor.setRecord(record);
+  }
 
   let mtlsCertPEM = $state("");
   let mtlsCertError = $state("");
@@ -427,14 +436,9 @@
     note="What this client presents at the token endpoint. A client ID that is an HTTPS URL (OAuth Client ID Metadata Document, e.g. Claude Code) is fetched live; a record saved under that URL only overlays allowed resources, scopes, skip consent and roles claim — redirect URIs stay in the live document."
   >
     <div class="grid gap-6 sm:grid-cols-2">
-      {@render line({
-        label: "Client secret",
-        type: "password",
-        hint: "Write-only. Leave blank to keep the stored secret; enter a new value to replace it.",
-        value: editor.getString("client_secret"),
-        set: (value) => editor.setString("client_secret", value),
-        placeholder: "optional",
-      })}
+      {#key JSON.stringify([editor.loadedID, editor.revision, editor.id.trim() === editor.loadedID])}
+        <ClientSecretField />
+      {/key}
       {@render line({
         label: "Scopes",
         value: editor.getList("scope"),
@@ -729,6 +733,13 @@
         hint: "How often the directory is re-read.",
       })}
       {@render line({
+        label: "Profile sync duration",
+        value: editor.getString("profile_sync_duration"),
+        set: (value) => editor.setString("profile_sync_duration", value),
+        placeholder: "Optional, e.g. 24h",
+        hint: "Refresh names, email, UID and aliases on the next full sync after this interval. Leave blank to only fill missing identity fields during regular syncs.",
+      })}
+      {@render line({
         label: "Priority",
         type: "number",
         value: String(editor.getPathNumber(["priority"], 0)),
@@ -736,7 +747,6 @@
         placeholder: "0",
         hint: "Lower runs first. The lowest is the primary config; new users are tried against configs in this order.",
       })}
-      <div class="hidden sm:block"></div>
       <div class="min-w-0">
         <label class="stamp block" for="ldap-bind-mode">Bind mode</label>
         <select
@@ -824,7 +834,10 @@
       {@render toggle({
         label: "Disable group mapping",
         on: editor.getBool("disable_groups"),
-        set: (value) => editor.setBool("disable_groups", value),
+        set: (value) => {
+          if (value && !validLDAPDuration(editor.record().prune_after)) disableCleanup();
+          editor.setBool("disable_groups", value);
+        },
         hint: "Groups are never read from this directory: no group maps, no sync roles, no full sync. Its users keep the sync roles they have; passwords are still checked here.",
       })}
       {@render toggle({
@@ -843,6 +856,37 @@
       </div>
     {/if}
   </Section>
+
+  {#if !editor.getBool("disable_groups")}
+    <Section title="Cleanup" note="Only full syncs can remove records. User access still follows group membership immediately at sync.">
+      <div class="grid gap-6 sm:grid-cols-2">
+        {@render toggle({
+          label: "Remove missing group maps",
+          on: editor.getBool("prune_groups"),
+          set: (value) => {
+            if (value) editor.setBool("prune_groups", true);
+            else disableCleanup();
+          },
+          hint: "Only unchanged maps created by LDAP are eligible. Shared maps stay until every source confirms removal.",
+        })}
+        {#if editor.getBool("prune_groups")}
+          {@render toggle({
+            label: "Remove unused LDAP roles",
+            on: editor.getBool("prune_roles"),
+            set: (value) => editor.setBool("prune_roles", value),
+            hint: "Keep manually created, edited or assigned roles when removing a map.",
+          })}
+          {@render line({
+            label: "Removal delay",
+            value: editor.getString("prune_after"),
+            set: (value) => editor.setString("prune_after", value),
+            placeholder: "24h",
+            hint: "A later full sync must confirm the group is still missing after this interval. Defaults to 24h.",
+          })}
+        {/if}
+      </div>
+    </Section>
+  {/if}
 {:else if editor.kind === "users"}
   <Section title="Identity" note="What this person logs in with and how they are named.">
     <div class="grid gap-6 sm:grid-cols-2">

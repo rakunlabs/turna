@@ -281,6 +281,29 @@ func TestRecordRevisionsIntegration(t *testing.T) {
 		if w.Code != 200 || etag == "" || strings.Contains(w.Body.String(), "keep-secret") {
 			t.Fatalf("GET %d %s etag=%s", w.Code, w.Body.String(), etag)
 		}
+		viewer := &Auth{store: s, cache: testCache()}
+		reveal := func(user, tag string, want int) {
+			t.Helper()
+			req := httptest.NewRequest(http.MethodPost, "/", nil)
+			req.SetPathValue("id", id)
+			req.Header.Set("If-Match", tag)
+			req.Header.Set("X-User", user)
+			res := httptest.NewRecorder()
+			viewer.adminOnly(viewer.interactiveOnly(viewer.revealOAuthClientSecret))(res, req)
+			if res.Code != want || strings.Contains(res.Body.String(), "keep-secret") != (want == 200) {
+				t.Fatalf("secret reveal: got status %d, want %d, or wrong secret visibility", res.Code, want)
+			}
+			if want == 200 && (res.Header().Get("Cache-Control") != "no-store" || strings.Contains(res.Body.String(), "openid")) {
+				t.Fatal("secret response must be non-cacheable and omit other client fields")
+			}
+		}
+		reveal("my-user", etag, 403) // bootstrap
+		reveal("api-key:example", etag, 403)
+		viewer.cache.Snapshot().Admin.Permission = "perm-1"
+		reveal("", etag, 403) // anonymous break-glass
+		reveal("disabled-user", etag, 403)
+		reveal("my-user", "", 428)
+		reveal("my-user", etag, 200)
 		write := func(tag string) *httptest.ResponseRecorder {
 			r := httptest.NewRequest(http.MethodPut, "/", strings.NewReader(`{"config":{"client_secret":"","scope":["profile"]},"enabled":true}`))
 			r.Header.Set("Content-Type", "application/json")
@@ -293,6 +316,7 @@ func TestRecordRevisionsIntegration(t *testing.T) {
 		if w := write(etag); w.Code != 200 {
 			t.Fatalf("first PUT %d %s", w.Code, w.Body.String())
 		}
+		reveal("my-user", etag, 412)
 		if w := write(etag); w.Code != 412 {
 			t.Fatalf("stale PUT %d %s", w.Code, w.Body.String())
 		}

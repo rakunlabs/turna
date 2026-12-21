@@ -162,23 +162,84 @@ func ldapMergeAliases(sn *Snapshot, user *data.User, u ldap.LdapUser) (aliases, 
 	return slicesUnique(aliases), conflicts
 }
 
-// ldapUpdateUser refreshes aliases and details of an existing user from its
-// LDAP entry. Without force it only writes when the aliases or DN changed.
-func (m *Auth) ldapUpdateUser(ctx context.Context, sn *Snapshot, user *data.User, u ldap.LdapUser, roleIDs []string, force bool) error {
+func (cfg LDAPSettings) profileInterval() (time.Duration, error) {
+	if cfg.ProfileSyncDuration == "" {
+		return 0, nil
+	}
+	d, err := str2duration.ParseDuration(cfg.ProfileSyncDuration)
+	if err != nil || d < time.Microsecond {
+		return 0, fmt.Errorf("profile_sync_duration must be a positive duration (e.g. 24h): %w", errLDAPConfig)
+	}
+	return d, nil
+}
+
+func ldapIdentityMissing(user *data.User) bool {
+	for _, key := range []string{"uid", "email", ldapDNKey} {
+		if v, _ := user.Details[key].(string); strings.TrimSpace(v) == "" {
+			return true
+		}
+	}
+	return false
+}
+
+// Backfill only missing identity fields. A routine group sync must not remove
+// existing aliases or replace a stored name just because mail was added.
+func ldapBackfill(sn *Snapshot, user *data.User, u ldap.LdapUser) ([]string, map[string]any) {
+	aliases := slices.Clone(user.Alias)
+	details := make(map[string]any)
+	for _, field := range []struct{ key, value string }{{"email", u.Email}, {"uid", u.UID}} {
+		old, _ := user.Details[field.key].(string)
+		if strings.TrimSpace(old) != "" || strings.TrimSpace(field.value) == "" {
+			continue
+		}
+		alias := normalizeAlias(field.value)
+		if owner := sn.UserByAlias(alias); owner != nil && owner.ID != user.ID {
+			slog.Warn("LDAP identity already assigned", "id", user.ID, "field", field.key)
+			continue
+		}
+		if !slices.Contains(aliases, alias) {
+			aliases = append(aliases, alias)
+		}
+		details[field.key] = field.value
+	}
+	// The first UID can also change the bind DN from mail=... to uid=....
+	dn, _ := user.Details[ldapDNKey].(string)
+	if u.DN != "" && (strings.TrimSpace(dn) == "" || details["uid"] != nil) {
+		details[ldapDNKey] = u.DN
+	}
+	return aliases, details
+}
+
+// ldapUpdateUser refreshes an existing user, avoiding a write for unchanged profiles.
+func (m *Auth) ldapUpdateUser(ctx context.Context, sn *Snapshot, user *data.User, u ldap.LdapUser, roleIDs []string, refresh bool) error {
 	aliases, conflicts := ldapMergeAliases(sn, user, u)
 	if len(conflicts) > 0 {
 		slog.Warn("ldap alias owned by another user, skipped",
 			slog.String("id", user.ID), slog.Any("aliases", conflicts), slog.String("dn", u.DN))
-	}
-
-	dn, _ := user.Details[ldapDNKey].(string)
-	changed := !data.CompareSlices(user.Alias, aliases) || (u.DN != "" && dn != u.DN) ||
-		(u.Source != "" && ldapUserSource(user) != u.Source)
-	if !changed && !force {
+		// Do not write another account's email/uid into the profile either.
 		return nil
 	}
 
-	if err := m.store.UpdateUserLDAP(ctx, user.ID, aliases, ldapDetails(nil, u), roleIDs); err != nil {
+	details := ldapDetails(nil, u)
+	if !refresh && !ldapIdentityMissing(user) && user.Details[ldapDNKey] == u.DN && ldapUserSource(user) == u.Source && data.CompareSlices(user.Alias, aliases) {
+		return nil
+	}
+	return m.saveLDAPProfile(ctx, user, aliases, details, roleIDs)
+}
+
+func (m *Auth) saveLDAPProfile(ctx context.Context, user *data.User, aliases []string, details map[string]any, roleIDs []string) error {
+	changed := !data.CompareSlices(user.Alias, aliases)
+	if !changed {
+		for key, value := range details {
+			if user.Details[key] == value {
+				delete(details, key)
+			}
+		}
+		if len(details) == 0 {
+			return nil
+		}
+	}
+	if err := m.store.UpdateUserLDAP(ctx, user.ID, aliases, details, roleIDs); err != nil {
 		if errors.Is(err, data.ErrConflict) {
 			slog.Warn("ldap user update conflict", slog.String("id", user.ID), slog.String("error", err.Error()))
 			return nil
@@ -682,9 +743,16 @@ func ldapOwns(owner, source string, primary bool) bool {
 	return owner == source
 }
 
+type ldapInventory struct {
+	members  map[string][]string
+	entries  map[string]ldap.LdapUser
+	groups   []data.LMapCheckCreate
+	complete bool
+	lookup   func(string) ([]ldap.LdapUser, error)
+}
+
 func (m *Auth) ldapSyncSource(ctx context.Context, s *ldapSource, primary, force bool, uid string) error {
 	runtime := s.runtime
-	userKey := m.ldapUserKeyFunc()
 
 	// without groups a full sync has no member list to walk
 	groupsOff := s.cfg.DisableGroups
@@ -700,6 +768,7 @@ func (m *Auth) ldapSyncSource(ctx context.Context, s *ldapSource, primary, force
 	users := make(map[string][]string)
 	ldapUsers := make(map[string]ldap.LdapUser)
 	var lmapGroups []data.LMapCheckCreate
+	complete := true
 
 	if uid != "" {
 		usersGet, err := runtime.Users(conn, []string{uid})
@@ -736,10 +805,11 @@ func (m *Auth) ldapSyncSource(ctx context.Context, s *ldapSource, primary, force
 			users[uid] = append(users[uid], group.Name)
 		}
 	} else {
-		groups, err := runtime.Groups(conn)
+		groups, full, err := runtime.GroupInventory(conn)
 		if err != nil {
 			return fmt.Errorf("failed getting groups: %w", err)
 		}
+		complete = full
 
 		lmapGroups = make([]data.LMapCheckCreate, 0, len(groups))
 		for _, group := range groups {
@@ -758,7 +828,27 @@ func (m *Auth) ldapSyncSource(ctx context.Context, s *ldapSource, primary, force
 		}
 	}
 
-	if err := m.store.EnsureLMaps(ctx, lmapGroups); err != nil {
+	return m.syncLDAPMembers(ctx, s, primary, force, uid, ldapInventory{
+		members: users, entries: ldapUsers, groups: lmapGroups, complete: complete,
+		lookup: func(member string) ([]ldap.LdapUser, error) { return runtime.Users(conn, []string{member}) },
+	})
+}
+
+func (m *Auth) syncLDAPMembers(ctx context.Context, s *ldapSource, primary, force bool, uid string, inventory ldapInventory) error {
+	users, lmapGroups, complete := inventory.members, inventory.groups, inventory.complete
+	userKey := m.ldapUserKeyFunc()
+	refresh := force
+	if uid == "" && !force && s.cfg.ProfileSyncDuration != "" {
+		interval, err := s.cfg.profileInterval()
+		if err != nil {
+			return err
+		}
+		refresh, err = m.store.ldapProfilesDue(ctx, s.key, interval)
+		if err != nil {
+			return fmt.Errorf("checking LDAP profile interval: %w", err)
+		}
+	}
+	if err := m.store.ensureLDAPMaps(ctx, s.key, lmapGroups); err != nil {
 		return fmt.Errorf("failed creating roles: %w", err)
 	}
 
@@ -770,12 +860,11 @@ func (m *Auth) ldapSyncSource(ctx context.Context, s *ldapSource, primary, force
 	index := newLDAPUserIndex(sn)
 
 	ldapUser := func(member string) (ldap.LdapUser, bool) {
-		if user, ok := ldapUsers[member]; ok {
-			return user, true
-		}
-
-		usersGet, err := runtime.Users(conn, []string{member})
+		usersGet, err := inventory.lookup(member)
 		if err != nil || len(usersGet) == 0 {
+			if err != nil && httputil.NewErrorAs(err).Code != http.StatusNotFound {
+				complete = false
+			}
 			return ldap.LdapUser{}, false
 		}
 
@@ -796,28 +885,23 @@ func (m *Auth) ldapSyncSource(ctx context.Context, s *ldapSource, primary, force
 		return slicesUnique(roleIDs)
 	}
 
+	matched := make(map[string]bool, len(users))
 	for member, groupNames := range users {
 		roleIDs := roleIDsFor(groupNames)
 
-		// the LDAP entry is already at hand for a single-user sync; a full
-		// sync only fetches it when needed so it stays one query per group
-		entry, hasEntry := ldapUsers[member]
-		if !hasEntry && force {
-			entry, hasEntry = ldapUser(member)
-		}
-
+		// A single-user sync already has the entry. A normal group sync
+		// avoids per-user LDAP requests for complete, known identities.
+		entry, hasEntry := inventory.entries[member]
 		var entryRef *ldap.LdapUser
 		if hasEntry {
 			entryRef = &entry
 		}
 
 		userDB := index.find(member, entryRef)
-		if userDB == nil && !hasEntry {
-			// not found by the member key; fetch the entry and retry with
-			// its DN, uid and mail before treating the user as new
+		if !hasEntry && (userDB == nil || refresh) {
+			// Resolve again by DN and current aliases before creating a user.
 			if entry, hasEntry = ldapUser(member); hasEntry {
-				entryRef = &entry
-				userDB = index.find(member, entryRef)
+				userDB = index.find(member, &entry)
 			}
 		}
 
@@ -830,8 +914,10 @@ func (m *Auth) ldapSyncSource(ctx context.Context, s *ldapSource, primary, force
 				continue
 			}
 
+			// The snapshot still has the old aliases after a UID change.
+			matched[userDB.ID] = true
 			// sync roles are left alone when this source maps no groups
-			if groupsOff {
+			if s.cfg.DisableGroups {
 				roleIDs = userDB.SyncRoleIDs
 			}
 
@@ -841,18 +927,31 @@ func (m *Auth) ldapSyncSource(ctx context.Context, s *ldapSource, primary, force
 				}
 			}
 
+			// A newly assigned UID may first resolve through the stored email
+			// or DN, so the entry can already be present on a backfill.
+			backfill := uid == "" && !refresh && ldapUserSource(userDB) == s.key && ldapIdentityMissing(userDB)
 			if !hasEntry {
-				// claim users synced before sources were recorded
-				if ldapUserSource(userDB) != s.key && s.key != "" {
-					if entry, hasEntry = ldapUser(member); !hasEntry {
-						continue
-					}
-				} else {
+				// A refresh already attempted this lookup. On a normal run
+				// fetch only legacy users and incomplete directory identities.
+				if refresh || (!backfill && ldapUserSource(userDB) == s.key) {
+					continue
+				}
+				if entry, hasEntry = ldapUser(member); !hasEntry {
+					continue
+				}
+				if index.find(member, &entry) != userDB {
 					continue
 				}
 			}
+			if backfill {
+				aliases, details := ldapBackfill(sn, userDB, entry)
+				if err := m.saveLDAPProfile(ctx, userDB, aliases, details, roleIDs); err != nil {
+					return err
+				}
+				continue
+			}
 
-			if err := m.ldapUpdateUser(ctx, sn, userDB, entry, roleIDs, force); err != nil {
+			if err := m.ldapUpdateUser(ctx, sn, userDB, entry, roleIDs, refresh); err != nil {
 				return err
 			}
 
@@ -899,15 +998,7 @@ func (m *Auth) ldapSyncSource(ctx context.Context, s *ldapSource, primary, force
 				continue
 			}
 
-			found := false
-			for _, alias := range user.Alias {
-				if _, ok := users[alias]; ok {
-					found = true
-					break
-				}
-			}
-
-			if found {
+			if matched[user.ID] {
 				continue
 			}
 
@@ -916,6 +1007,17 @@ func (m *Auth) ldapSyncSource(ctx context.Context, s *ldapSource, primary, force
 			}
 
 			slog.Info("user sync roles cleared", slog.String("id", user.ID), slog.String("by", "LDAP"), slog.String("source", s.key))
+		}
+
+		if !complete && s.cfg.PruneGroups {
+			slog.Warn("LDAP cleanup skipped: incomplete directory results", "source", s.key)
+		} else if err := m.store.pruneLDAPGroups(ctx, s.cfg, lmapGroups); err != nil {
+			return fmt.Errorf("pruning LDAP groups: %w", err)
+		}
+		if refresh && complete && len(users) > 0 && s.cfg.ProfileSyncDuration != "" {
+			if err := m.store.TouchSyncLock(ctx, "ldap_profiles:"+s.key, m.instanceID); err != nil {
+				return fmt.Errorf("recording LDAP profile refresh: %w", err)
+			}
 		}
 	}
 
@@ -991,6 +1093,41 @@ func (m *Auth) ldapSyncPeriodic(ctx context.Context, s *ldapSource, primary bool
 
 // ////////////////////////////////////////////////////////////////////
 // handlers
+
+type LDAPMissingGroup struct {
+	Source       string    `json:"source"`
+	Name         string    `json:"name"`
+	MissingSince time.Time `json:"missing_since"`
+	Confirmed    bool      `json:"confirmed"`
+	Customized   bool      `json:"customized"`
+}
+
+func (m *Auth) ldapMissingGroupsAPI(w http.ResponseWriter, r *http.Request) {
+	rows, err := m.store.db.QueryContext(r.Context(), `SELECT g.source_key,g.name,g.missing_since,g.confirmed,m.revision<>owner.map_revision
+		FROM auth_ldap_groups g JOIN auth_lmaps m USING(name)
+		JOIN auth_ldap_groups owner ON owner.name=g.name AND owner.map_revision IS NOT NULL
+		JOIN auth_ldap_configs c ON c.revision=g.config_revision AND c.enabled
+		WHERE g.missing_since IS NOT NULL ORDER BY g.source_key,g.name`)
+	if err != nil {
+		writeError(w, err, "cannot list missing LDAP groups")
+		return
+	}
+	defer rows.Close()
+	groups := []LDAPMissingGroup{}
+	for rows.Next() {
+		var g LDAPMissingGroup
+		if err := rows.Scan(&g.Source, &g.Name, &g.MissingSince, &g.Confirmed, &g.Customized); err != nil {
+			writeError(w, err, "cannot read missing LDAP group")
+			return
+		}
+		groups = append(groups, g)
+	}
+	if err := rows.Err(); err != nil {
+		writeError(w, err, "cannot list missing LDAP groups")
+		return
+	}
+	httputil.JSON(w, http.StatusOK, data.Response[[]LDAPMissingGroup]{Payload: groups, Meta: &data.Meta{TotalItemCount: uint64(len(groups))}})
+}
 
 func (m *Auth) LdapGetGroupsAPI(w http.ResponseWriter, r *http.Request) {
 	sources := m.ldapSources()

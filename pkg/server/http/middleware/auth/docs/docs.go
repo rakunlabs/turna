@@ -3055,6 +3055,28 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/ldap/missing-groups": {
+            "get": {
+                "tags": [
+                    "ldap"
+                ],
+                "summary": "List tracked groups missing from LDAP full syncs",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/data.Response-array_auth_LDAPMissingGroup"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/ldap/sync": {
             "post": {
                 "tags": [
@@ -3578,6 +3600,62 @@ const docTemplate = `{
                         "XUserAuth": []
                     }
                 ]
+            }
+        },
+        "/v1/oauth/client-secrets/{id}": {
+            "post": {
+                "tags": [
+                    "oauth clients"
+                ],
+                "summary": "Reveal a stored OAuth client secret for an authenticated admin",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "client id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Client ETag from GET",
+                        "name": "If-Match",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/auth.Response-auth_OAuthClientSecret"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Error"
+                        }
+                    },
+                    "412": {
+                        "description": "Precondition Failed",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Error"
+                        }
+                    },
+                    "428": {
+                        "description": "Precondition Required",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Error"
+                        }
+                    }
+                }
             }
         },
         "/v1/oauth/clients": {
@@ -6997,6 +7075,26 @@ const docTemplate = `{
                 }
             }
         },
+        "auth.LDAPMissingGroup": {
+            "type": "object",
+            "properties": {
+                "confirmed": {
+                    "type": "boolean"
+                },
+                "customized": {
+                    "type": "boolean"
+                },
+                "missing_since": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
+                }
+            }
+        },
         "auth.LdapSyncRequest": {
             "type": "object",
             "properties": {
@@ -7013,6 +7111,14 @@ const docTemplate = `{
                 },
                 "version": {
                     "type": "integer"
+                }
+            }
+        },
+        "auth.OAuthClientSecret": {
+            "type": "object",
+            "properties": {
+                "client_secret": {
+                    "type": "string"
                 }
             }
         },
@@ -7138,6 +7244,17 @@ const docTemplate = `{
                 },
                 "payload": {
                     "$ref": "#/definitions/auth.ConfigResource"
+                }
+            }
+        },
+        "auth.Response-auth_OAuthClientSecret": {
+            "type": "object",
+            "properties": {
+                "meta": {
+                    "$ref": "#/definitions/auth.Meta"
+                },
+                "payload": {
+                    "$ref": "#/definitions/auth.OAuthClientSecret"
                 }
             }
         },
@@ -7484,6 +7601,23 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "type": "string"
+                    }
+                }
+            }
+        },
+        "data.Response-array_auth_LDAPMissingGroup": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "$ref": "#/definitions/data.Message"
+                },
+                "meta": {
+                    "$ref": "#/definitions/data.Meta"
+                },
+                "payload": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/auth.LDAPMissingGroup"
                     }
                 }
             }
@@ -8273,6 +8407,9 @@ const docTemplate = `{
                 },
                 "name": {
                     "type": "string"
+                },
+                "source": {
+                    "type": "string"
                 }
             }
         },
@@ -8298,6 +8435,10 @@ const docTemplate = `{
                     }
                 },
                 "name": {
+                    "type": "string"
+                },
+                "source": {
+                    "description": "Source is the id of the LDAP config the entry was read from.",
                     "type": "string"
                 },
                 "uid": {

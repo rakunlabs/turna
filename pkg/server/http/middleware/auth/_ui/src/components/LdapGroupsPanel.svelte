@@ -10,6 +10,8 @@
   type LdapGroup = { source?: string; name: string; members?: string[]; description?: string };
   type LMap = { name: string; role_ids?: string[] };
   type Role = { id: string; name: string };
+  type MissingGroup = { source: string; name: string; missing_since: string; confirmed: boolean; customized: boolean };
+  let missing = $state<MissingGroup[]>([]);
 
   /**
    * A panel, not a page: it hangs under the group-map register and reports what
@@ -42,10 +44,12 @@
     try {
       // Lookup tables, not registers: every map and every role name is needed
       // to caption the group list, so read them whole (_limit=0 is unlimited).
-      const [lmapsRes, rolesRes] = await Promise.all([
+      const [lmapsRes, rolesRes, missingRes] = await Promise.all([
         session.request<LMap[]>("lmaps?_limit=0"),
         session.request<Role[]>("roles?add_roles=false&_limit=0"),
+        session.request<MissingGroup[]>("ldap/missing-groups"),
       ]);
+      missing = missingRes.payload ?? [];
 
       const maps: Record<string, LMap> = {};
       for (const lmap of lmapsRes.payload ?? []) maps[lmap.name] = lmap;
@@ -115,10 +119,22 @@
       label="Force: overwrite stored profiles from the directory"
       consequential
       disabled={syncing || !ldapConfigured}
-      hint="A normal sync only creates new users and updates sync roles. Force re-fetches every existing user and overwrites the details held here — email, uid, name, given and family name, and aliases — with whatever LDAP currently says. Use it when directory profile fields changed."
+      hint="Normal sync updates memberships and fills missing email, UID and DN fields. Force refreshes directory profiles and aliases for all group members now, without waiting for the profile interval."
       bind:checked={forceSync}
     />
   </div>
+
+  {#if missing.length && !loading}
+    <div class="mt-6 border border-rule bg-sheet px-4 py-3">
+      <p class="stamp">Missing from full sync</p>
+      {#each missing as group}
+        <div class="mt-2 flex flex-wrap justify-between gap-2 text-[13px]">
+          <span class="break-all">{group.source} / {group.name}</span>
+          <span class="text-muted">{group.customized ? "Customized · kept" : group.confirmed ? "Confirmed · retained" : "Awaiting confirmation"} · missing since {new Date(group.missing_since).toLocaleString()}</span>
+        </div>
+      {/each}
+    </div>
+  {/if}
 
   {#if problem}
     <div class="mt-6 border border-seal/45 px-4 py-3">

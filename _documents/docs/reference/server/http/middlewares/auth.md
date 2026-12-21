@@ -330,6 +330,7 @@ A [`session`](./session) middleware in front picks these up when this auth is li
 | `GET` | `/auth/v1/ldap/users/{uid}` | Fetch one LDAP user. |
 | `POST` | `/auth/v1/ldap/sync` | Sync all LDAP groups/users. |
 | `POST` | `/auth/v1/ldap/sync/{uid}` | Sync one LDAP user. |
+| `GET` | `/auth/v1/ldap/missing-groups` | List tracked groups missing from full syncs, by source, with first absence and confirmation status. |
 
 The active LDAP config is the first enabled record under `/auth/v1/ldap/configs`. A background loop syncs on `sync_duration` (default `10m`) unless `disable_sync` is set.
 
@@ -371,6 +372,38 @@ Automatic group mapping (same model as the legacy `iam` middleware):
 4. Unknown group members are created as non-local users with details (email, uid, name) pulled from LDAP.
 
 Attach more roles to an LDAP group by editing its group map. The management UI shows live LDAP groups with their member counts and mapped roles under *LDAP → Group Maps*.
+
+#### LDAP profile refresh
+
+Each full sync checks group members for a missing `email`, `uid` or `ldap_dn`. Turna looks up incomplete identities again and fills missing fields, adding new mail and UID aliases without replacing existing profile values. A field that stays empty is retried on subsequent full syncs. Complete identities normally need no per-user directory lookup.
+
+To also refresh existing values, set **Profile sync duration** in the LDAP config, for example:
+
+```json
+{ "sync_duration": "10m", "profile_sync_duration": "24h" }
+```
+
+The first full sync refreshes all group members. Subsequent full syncs refresh their directory names, mail, UID, DN and aliases once the interval has elapsed. The completion time is shared across instances by source key. Omit the interval or leave it empty to disable scheduled profile refreshes. A full **Force sync** refreshes immediately and restarts the interval; single-user syncs do not restart it.
+
+When a UID changes, Turna can match the account by its DN or another unchanged alias, retaining its internal user ID and current group roles. Manual aliases are preserved. If the DN and all aliases change together there is no stable identifier to match the old account.
+
+#### Optional LDAP cleanup
+
+By default, removing a directory group revokes its synced assignments on the next full sync but leaves the map and role in Turna. Enable **Cleanup** in the stored LDAP config to also remove unused definitions:
+
+```json
+{
+  "prune_groups": true,
+  "prune_roles": true,
+  "prune_after": "24h"
+}
+```
+
+- `prune_groups` and `prune_roles` default to `false`. Enable only `prune_groups` to retain roles. `prune_roles` requires `prune_groups`.
+- `prune_after` is a positive duration (default `24h`). A successful, non-empty full sync starts the timer; another must confirm absence after the delay. Both manual and scheduled full syncs count. Seeing the group again, even on a single-user sync, cancels the timer. Saving the config starts a new grace period at the next absence. The delay applies only to definitions, not user access.
+- Only maps and roles created by LDAP after migration 18 qualify. Editing a map protects it and its role; editing a role protects the role. Roles referenced by users, signup defaults, API keys, other roles, remaining maps or explicit provider role mappings are retained when the map is removed. Retained roles become unmanaged.
+- Every source key that saw a shared map must confirm absence. A source without cleanup or with a disabled/deleted config can therefore prevent removal. All must opt into role cleanup for the role to be removed. A stored OAuth or SAML provider with `use_lmap` protects all maps, since any group name can arrive in a claim.
+- Review missing groups under *LDAP → Group Maps*. A group with zero members is still present. A filter change or rename can make a group appear missing. Cleanup skips empty inventories, unresolved LDAP referrals and results with missing group names (`cn`).
 
 ### OAuth2
 
@@ -613,6 +646,7 @@ Session integration is token based: mTLS authenticates the token request, not th
 | `POST` | `/auth/v1/custom-info/preview` | Render an unsaved `custom_info` set against sample claims and user details; returns the resulting claims and validates the templates (used by the UI). |
 | `POST` | `/auth/v1/jwt/rotate` | Generate and activate a fresh RSA signing key (new `kid`). The replaced key stays in JWKS and keeps verifying for `grace` (body `{"grace":"48h"}`; default is the refresh lifetime, at least 24h), so outstanding tokens stay valid. `{"grace":"0"}` drops every previous key at once for a compromised key. |
 | `GET/PUT/DELETE` | `/auth/v1/oauth/clients`, `/auth/v1/oauth/clients/{id}` | OAuth client records. |
+| `POST` | `/auth/v1/oauth/client-secrets/{id}` | Reveal only the stored client secret. Requires the client GET's `If-Match` ETag and an interactive user with the configured admin permission. Anonymous, bootstrap and API-key access are excluded. The response is not cached. |
 | `GET/PUT/DELETE` | `/auth/v1/oauth/providers`, `/auth/v1/oauth/providers/{id}` | OAuth provider records. |
 | `GET/PUT/DELETE` | `/auth/v1/ldap/configs`, `/auth/v1/ldap/configs/{id}` | LDAP config records. |
 

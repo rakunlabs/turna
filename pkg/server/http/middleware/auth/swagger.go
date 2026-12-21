@@ -80,6 +80,15 @@ func swaggerListOAuthClients() {}
 // @Router /v1/oauth/clients/{id} [get]
 func swaggerGetOAuthClient() {}
 
+// @Summary Reveal a stored OAuth client secret for an authenticated admin
+// @Tags oauth clients
+// @Param id path string true "client id"
+// @Param If-Match header string true "Client ETag from GET"
+// @Success 200 {object} Response[OAuthClientSecret]
+// @Failure 403,404,412,428 {object} httputil.Error
+// @Router /v1/oauth/client-secrets/{id} [POST]
+func swaggerRevealOAuthClientSecret() {}
+
 // @Summary Save an OAuth client
 // @Tags oauth-clients
 // @Security XUserAuth
@@ -1376,6 +1385,13 @@ func swaggerIAMDashboard() {}
 // @Failure 500 {object} httputil.Error
 // @Router /v1/ldap/groups [GET]
 func swaggerIAMLdapGetGroups() {}
+
+// @Summary List tracked groups missing from LDAP full syncs
+// @Tags ldap
+// @Success 200 {object} data.Response[[]LDAPMissingGroup]
+// @Failure 500 {object} httputil.Error
+// @Router /v1/ldap/missing-groups [GET]
+func swaggerLDAPMissingGroups() {}
 
 // @Summary Get LDAP user
 // @Tags ldap

@@ -212,8 +212,12 @@ type LDAPSettings struct {
 		Filter     string   `json:"filter"`
 		Attributes []string `json:"attributes"`
 	} `json:"groups"`
-	SyncDuration string `json:"sync_duration"`
-	DisableSync  bool   `json:"disable_sync"`
+	SyncDuration        string `json:"sync_duration"`
+	ProfileSyncDuration string `json:"profile_sync_duration"`
+	DisableSync         bool   `json:"disable_sync"`
+	PruneGroups         bool   `json:"prune_groups"`
+	PruneRoles          bool   `json:"prune_roles"`
+	PruneAfter          string `json:"prune_after"`
 	// DisableGroups stops reading groups from this config: no group maps, no
 	// sync roles and no full sync. Password checks still work.
 	DisableGroups bool `json:"disable_groups"`

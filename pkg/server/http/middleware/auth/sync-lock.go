@@ -14,6 +14,16 @@ func ldapSyncLockKey(key string) string {
 	return ldapSyncLockName + ":" + key
 }
 
+// The profile clock records completed full refreshes, separately from the
+// shorter group lease. A failed refresh remains due on the next full sync.
+func (s *Store) ldapProfilesDue(ctx context.Context, key string, interval time.Duration) (bool, error) {
+	var due bool
+	err := s.db.QueryRowContext(ctx, `SELECT NOT EXISTS (
+		SELECT FROM auth_sync_locks WHERE name=$1 AND acquired_at > now()-$2::bigint*interval '1 microsecond'
+	)`, "ldap_profiles:"+key, interval.Microseconds()).Scan(&due)
+	return due, err
+}
+
 // AcquireSyncLock atomically claims the named fleet-wide lock when no claim
 // exists yet or the current claim is older than notBefore. The winner writes
 // its instance id and the claim time; everyone else gets false without

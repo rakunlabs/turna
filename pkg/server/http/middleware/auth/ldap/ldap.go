@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -177,18 +176,27 @@ func (l *Ldap) ConnectWithCheck() (*ldap.Conn, error) {
 }
 
 func (l *Ldap) Groups(conn *ldap.Conn) ([]LdapGroup, error) {
+	groups, _, err := l.GroupInventory(conn)
+	return groups, err
+}
+
+// GroupInventory distinguishes a partial search from an authoritative group
+// list. A skipped entry or an unresolved referral cannot prove deletion.
+func (l *Ldap) GroupInventory(conn *ldap.Conn) ([]LdapGroup, bool, error) {
 	groups := make([]LdapGroup, 0)
+	complete := true
 
 	for _, groupCfg := range l.Group {
-		groupsGet, err := l.groups(conn, groupCfg)
+		groupsGet, full, err := l.groups(conn, groupCfg)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 
+		complete = complete && full
 		groups = append(groups, groupsGet...)
 	}
 
-	return groups, nil
+	return groups, complete, nil
 }
 
 func ldapGroupMemberFilter(filter, userDN string) string {
@@ -205,7 +213,7 @@ func (l *Ldap) GroupsForUser(conn *ldap.Conn, userDN string) ([]LdapGroup, error
 	for _, groupCfg := range l.Group {
 		groupCfg.Filter = ldapGroupMemberFilter(groupCfg.Filter, userDN)
 
-		groupsGet, err := l.groups(conn, groupCfg)
+		groupsGet, _, err := l.groups(conn, groupCfg)
 		if err != nil {
 			return nil, err
 		}
@@ -216,7 +224,7 @@ func (l *Ldap) GroupsForUser(conn *ldap.Conn, userDN string) ([]LdapGroup, error
 	return groups, nil
 }
 
-func (l *Ldap) groups(conn *ldap.Conn, groupCfg Group) ([]LdapGroup, error) {
+func (l *Ldap) groups(conn *ldap.Conn, groupCfg Group) ([]LdapGroup, bool, error) {
 	result, err := conn.Search(&ldap.SearchRequest{
 		BaseDN:     groupCfg.BaseDN,
 		Scope:      ldap.ScopeWholeSubtree,
@@ -224,33 +232,28 @@ func (l *Ldap) groups(conn *ldap.Conn, groupCfg Group) ([]LdapGroup, error) {
 		Attributes: groupCfg.Attributes,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("failed searching LDAP server: %w", err)
+		return nil, false, fmt.Errorf("failed searching LDAP server: %w", err)
 	}
+	groups, complete := parseGroupInventory(result)
+	return groups, complete, nil
+}
 
+func parseGroupInventory(result *ldap.SearchResult) ([]LdapGroup, bool) {
 	groups := make([]LdapGroup, 0, len(result.Entries))
 
 	for _, entry := range result.Entries {
 		var group LdapGroup
-		group.Name = entry.GetAttributeValue("cn")
-		if group.Name == "" {
+		group.Name = entry.GetEqualFoldAttributeValue("cn")
+		if strings.TrimSpace(group.Name) == "" {
 			continue
 		}
 
 		group.Members = make([]string, 0, len(entry.Attributes))
 
-		for _, attr := range entry.GetAttributeValues("uniqueMember") {
-			uid := ""
-			_ = slices.ContainsFunc(strings.Split(attr, ","), func(v string) bool {
-				if strings.Contains(v, "uid=") {
-					uid = strings.TrimPrefix(v, "uid=")
-
-					return true
-				}
-
-				return false
-			})
-
-			group.Members = append(group.Members, uid)
+		for _, attr := range entry.GetEqualFoldAttributeValues("uniqueMember") {
+			if member := groupMemberAlias(attr); member != "" {
+				group.Members = append(group.Members, member)
+			}
 		}
 
 		group.Description = entry.GetAttributeValue("description")
@@ -258,7 +261,26 @@ func (l *Ldap) groups(conn *ldap.Conn, groupCfg Group) ([]LdapGroup, error) {
 		groups = append(groups, group)
 	}
 
-	return groups, nil
+	return groups, len(groups) == len(result.Entries) && len(result.Referrals) == 0
+}
+
+// Match the identifiers supported by ldapUserFilter. A mail-based member DN
+// can identify a user before the directory has assigned a UID.
+func groupMemberAlias(raw string) string {
+	dn, err := ldap.ParseDN(raw)
+	if err != nil || len(dn.RDNs) == 0 {
+		return ""
+	}
+	var mail string
+	for _, attr := range dn.RDNs[0].Attributes {
+		switch {
+		case strings.EqualFold(attr.Type, "uid"):
+			return attr.Value
+		case strings.EqualFold(attr.Type, "mail"):
+			mail = attr.Value
+		}
+	}
+	return mail
 }
 
 func (l *Ldap) Users(conn *ldap.Conn, uids []string) ([]LdapUser, error) {
@@ -286,11 +308,11 @@ func (l *Ldap) Users(conn *ldap.Conn, uids []string) ([]LdapUser, error) {
 	for _, entry := range result.Entries {
 		user := LdapUser{
 			DN:         entry.DN,
-			UID:        entry.GetAttributeValue("uid"),
-			Email:      entry.GetAttributeValue("mail"),
-			Name:       entry.GetAttributeValue("gecos"),
-			GivenName:  entry.GetAttributeValue("givenName"),
-			FamilyName: entry.GetAttributeValue("sn"),
+			UID:        entry.GetEqualFoldAttributeValue("uid"),
+			Email:      entry.GetEqualFoldAttributeValue("mail"),
+			Name:       entry.GetEqualFoldAttributeValue("gecos"),
+			GivenName:  entry.GetEqualFoldAttributeValue("givenName"),
+			FamilyName: entry.GetEqualFoldAttributeValue("sn"),
 			MemberOf:   entry.GetEqualFoldAttributeValues("memberOf"),
 		}
 

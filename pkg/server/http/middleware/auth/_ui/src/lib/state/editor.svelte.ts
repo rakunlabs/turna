@@ -8,12 +8,13 @@ import {
   pretty,
   splitValues,
   validateJSON,
+  validLDAPDuration,
 } from "../records";
 import { docket, session, statusOf } from "./session.svelte";
 import { recordRevision, revisionHeaders } from "../revisions";
 import { registry } from "./registry.svelte";
 import { editableUserRecord, userPatch } from "../user-patch";
-import { missingStoredSecrets, sameRecord } from "../settings-record";
+import { missingStoredSecrets, sameRecord, withoutSecretValues } from "../settings-record";
 
 /**
  * The editor drafts one instrument at a time. The draft is always the raw JSON
@@ -126,6 +127,27 @@ class Editor {
 
     if (this.spec.body === "config" && this.loadedID && this.id.trim() !== this.loadedID && missingStoredSecrets(record, {}).length) {
       return "Re-enter stored credentials before copying this record to another identifier; blank secrets can only be retained on the original record";
+    }
+
+    if (this.kind === "ldap") {
+      if (record.prune_roles && !record.prune_groups) return "Enable group map cleanup before removing unused roles.";
+      if (record.priority != null && !Number.isSafeInteger(record.priority)) return "LDAP priority must be a whole number.";
+      for (const [key, label] of [["sync_duration", "Sync duration"], ["profile_sync_duration", "Profile sync duration"], ["prune_after", "Removal delay"]]) {
+        if (!validLDAPDuration(record[key])) {
+          return `${label} must be a positive duration, for example 30m or 24h. Clear it to use the default.`;
+        }
+      }
+    }
+
+    if (this.kind === "clients") {
+      if (record.client_secret != null && typeof record.client_secret !== "string") return "Client secret must be a string.";
+      const retained = this.loadedID && this.id.trim() === this.loadedID && record.client_secret !== null && JSON.parse(this.#loadedJSON).client_secret_set === true;
+      if (record.public === true && (retained || record.client_secret)) {
+        return "Public clients cannot use a secret. Set client_secret to null in the raw document to clear a stored secret.";
+      }
+      if (this.enabled && record.public !== true && !/^https:\/\//i.test(this.id.trim()) && !retained && !record.client_secret) {
+        return "Enter a secret for this confidential client, or set public to true in the raw document for a public client.";
+      }
     }
 
     const detailsValue = record.details;
@@ -720,6 +742,7 @@ class Editor {
   }
 
   async commit(onCommitted: () => Promise<void>) {
+    if (session.busy) return;
     const spec = this.spec;
     const sequence = this.#loadSeq;
     if (this.conflict) { docket.reject("This record changed on the server. Reload it and review your edits before saving."); return; }
@@ -784,6 +807,7 @@ class Editor {
     // a "new" draft open whose second Commit would issue a duplicate record.
     if (sequence === this.#loadSeq) {
       this.open = false;
+      if (spec.body === "config") this.json = pretty(withoutSecretValues(parsed as AnyRecord));
       this.#loadedJSON = this.json;
       this.#loadedID = this.id;
       this.#loadedEnabled = this.enabled;

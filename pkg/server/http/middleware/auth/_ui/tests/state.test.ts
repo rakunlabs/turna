@@ -173,6 +173,52 @@ test("record enabled and identifier changes count as unsaved edits", async () =>
   assert.equal(editor.dirty, true);
 });
 
+test("LDAP config checks cleanup, intervals and priority before saving", () => {
+  editor.startCreate("ldap");
+  editor.id = "staff";
+  editor.setBool("prune_roles", true);
+  assert.equal(editor.canCommit, false);
+  editor.setBool("prune_groups", true);
+  for (const invalid of ["0s", "-3h", "1 hour", "2h!", "1000w5", "1ns", "9999999999d"]) {
+    editor.setString("prune_after", invalid);
+    assert.equal(editor.canCommit, false, invalid);
+  }
+  editor.setString("prune_after", "1d12h");
+  editor.setString("profile_sync_duration", "1.5h");
+  assert.equal(editor.canCommit, true);
+  editor.setPathNumber(["priority"], "1.2");
+  assert.equal(editor.canCommit, false);
+  editor.setPathNumber(["priority"], "2");
+  assert.equal(editor.canCommit, true);
+});
+
+test("client commits retain a masked secret only on the same ID and discard saved plaintext", async () => {
+  editor.startCreate("clients");
+  editor.id = "client";
+  assert.equal(editor.canCommit, false);
+  editor.setBool("public", true);
+  assert.equal(editor.canCommit, true);
+  globalThis.fetch = async () => new Response(JSON.stringify({ payload: { enabled: true, revision: "rev-2", config: { client_secret: "", client_secret_set: true } } }));
+  await editor.load("clients", "client");
+  assert.equal(editor.canCommit, true);
+  editor.setBool("public", true);
+  assert.equal(editor.canCommit, false);
+  editor.setBool("public", false);
+  editor.id = "copy";
+  assert.equal(editor.canCommit, false);
+  editor.setString("client_secret", "replacement");
+  assert.equal(editor.canCommit, true);
+  let written = "";
+  globalThis.fetch = async (_, init) => {
+    written = JSON.parse(String(init?.body)).config.client_secret;
+    return json({});
+  };
+  await editor.commit(async () => {});
+  assert.equal(written, "replacement");
+  assert.equal(editor.open, false);
+  assert.equal(editor.getString("client_secret"), "");
+});
+
 test("user editor patches only changed fields", async () => {
   const baseline = { id: "user", alias: ["user"], local: false, description: "old", details: { name: "User" }, role_ids: ["role"], sync_role_ids: ["ldap-role"] };
   globalThis.fetch = async () => new Response(JSON.stringify({ payload: baseline }));

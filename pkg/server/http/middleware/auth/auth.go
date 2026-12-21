@@ -332,6 +332,7 @@ func (m *Auth) MuxSet(prefix string) *ada.Mux {
 	// would never match a single {id} segment.
 	mux.GET(prefix+"/v1/oauth/clients", admin(m.ListOAuthClients))
 	mux.GET(prefix+"/v1/oauth/clients/{id...}", admin(m.GetOAuthClient))
+	mux.POST(prefix+"/v1/oauth/client-secrets/{id...}", admin(m.interactiveOnly(m.revealOAuthClientSecret)))
 	mux.PUT(prefix+"/v1/oauth/clients/{id...}", admin(m.PutOAuthClient))
 	mux.DELETE(prefix+"/v1/oauth/clients/{id...}", admin(m.DeleteOAuthClient))
 	mux.GET(prefix+"/v1/oauth/providers", admin(m.ListOAuthProviders))
@@ -347,6 +348,7 @@ func (m *Auth) MuxSet(prefix string) *ada.Mux {
 
 	// ldap runtime
 	mux.GET(prefix+"/v1/ldap/groups", admin(m.LdapGetGroupsAPI))
+	mux.GET(prefix+"/v1/ldap/missing-groups", admin(m.ldapMissingGroupsAPI))
 	mux.GET(prefix+"/v1/ldap/users/{uid}", admin(m.LdapGetUserAPI))
 	mux.POST(prefix+"/v1/ldap/sync", admin(m.LdapSyncAPI))
 	mux.POST(prefix+"/v1/ldap/sync/{uid}", admin(m.LdapSyncUIDAPI))

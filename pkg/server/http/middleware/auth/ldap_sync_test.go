@@ -1,12 +1,109 @@
 package auth
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 
 	"github.com/rakunlabs/turna/pkg/server/http/middleware/auth/data"
 	"github.com/rakunlabs/turna/pkg/server/http/middleware/auth/ldap"
 )
+
+func TestLDAPProfileIntegration(t *testing.T) {
+	s := newLDAPTestStore(t)
+	ctx := t.Context()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.PutLDAPConfig(ctx, "dir", json.RawMessage(`{"profile_sync_duration":"-2h"}`), true, "admin"); err == nil {
+		t.Fatal("accepted negative refresh interval")
+	}
+	_, err := s.PutLDAPConfig(ctx, "dir", json.RawMessage(`{"addr":"ldap://test"}`), true, "admin")
+	must(err)
+	m := &Auth{store: s, cache: NewCache(s), instanceID: "test"}
+	must(m.cache.Reload(ctx))
+	source := m.ldapSources()[0]
+	entry := ldap.LdapUser{DN: "uid=alice,ou=staff", UID: "alice", Name: "Original", Source: source.key}
+	id, err := s.CreateUser(ctx, data.User{Alias: []string{"alice", "manual"}, Details: ldapDetails(nil, entry)})
+	must(err)
+	calls := 0
+	sync := func(force bool) *data.User {
+		t.Helper()
+		must(m.syncLDAPMembers(ctx, source, true, force, "", ldapInventory{
+			members: map[string][]string{entry.UID: {"team"}}, groups: []data.LMapCheckCreate{{Name: "team"}}, complete: true,
+			lookup: func(member string) ([]ldap.LdapUser, error) { calls++; return []ldap.LdapUser{entry}, nil },
+		}))
+		u := m.cache.Snapshot().Users[id]
+		if u == nil || len(u.SyncRoleIDs) != 1 || !slices.Contains(u.Alias, "manual") {
+			t.Fatalf("lost user, membership or manual alias: %+v", u)
+		}
+		return u
+	}
+	entry.Email = "alice@example.org"
+	entry.Name = "New"
+	u := sync(false)
+	if u.Details["email"] != entry.Email || !slices.Contains(u.Alias, entry.Email) || u.Details["name"] != "Original" {
+		t.Fatalf("identity fill: %+v", u)
+	}
+	sync(false)
+	if calls != 1 {
+		t.Fatalf("complete profile queried again: %d calls", calls)
+	}
+	source.cfg.ProfileSyncDuration = "24h"
+	if sync(false).Details["name"] != "New" {
+		t.Fatal("initial refresh did not update name")
+	}
+	entry.Name = "Later"
+	if sync(false).Details["name"] != "New" || calls != 2 {
+		t.Fatal("refreshed before interval elapsed")
+	}
+	_, err = s.db.Exec(`UPDATE auth_sync_locks SET acquired_at=now()-interval '25 hours'`)
+	must(err)
+	if sync(false).Details["name"] != "Later" {
+		t.Fatal("scheduled refresh did not run")
+	}
+	entry.Name = "Forced"
+	if sync(true).Details["name"] != "Forced" {
+		t.Fatal("force ignored")
+	}
+	entry.UID = "renamed"
+	entry.DN = "uid=renamed,ou=staff"
+	u = sync(false)
+	if u.Details["uid"] != entry.UID || slices.Contains(u.Alias, "alice") || m.cache.Snapshot().UserByAlias(entry.UID) != u {
+		t.Fatalf("UID change did not preserve the account: %+v", u)
+	}
+
+	// An email-only account can gain its first UID without a name refresh.
+	entry = ldap.LdapUser{DN: "mail=bob@example.org,ou=staff", Email: "bob@example.org", Name: "Bob", Source: source.key}
+	id, err = s.CreateUser(ctx, data.User{Alias: []string{entry.Email, "manual-bob"}, Details: ldapDetails(nil, entry)})
+	must(err)
+	entry.UID, entry.Name = "bob", "Updated"
+	entry.DN = "uid=bob,ou=staff"
+	must(m.syncLDAPMembers(ctx, source, true, false, "", ldapInventory{
+		members: map[string][]string{"bob": {"team"}}, groups: []data.LMapCheckCreate{{Name: "team"}}, complete: true,
+		lookup: func(string) ([]ldap.LdapUser, error) { return []ldap.LdapUser{entry}, nil },
+	}))
+	u = m.cache.Snapshot().UserByAlias("bob")
+	if u == nil || u.ID != id || u.Details["uid"] != "bob" || u.Details[ldapDNKey] != entry.DN || u.Details["name"] != "Bob" || !slices.Contains(u.Alias, "manual-bob") {
+		t.Fatalf("UID backfill did not preserve email-only account: %+v", u)
+	}
+}
+
+func TestLDAPBackfill(t *testing.T) {
+	u := &data.User{ID: "one", Alias: []string{"alice@example.org"}, Details: map[string]any{"email": "alice@example.org"}}
+	sn := ldapTestSnapshot(u, &data.User{ID: "two", Alias: []string{"taken"}})
+	aliases, patch := ldapBackfill(sn, u, ldap.LdapUser{DN: "uid=alice,ou=staff", UID: "alice", Email: "changed@example.org"})
+	if !slices.Equal(aliases, []string{"alice@example.org", "alice"}) || patch["uid"] != "alice" || patch[ldapDNKey] == nil || patch["email"] != nil {
+		t.Fatalf("unexpected backfill: %v %v", aliases, patch)
+	}
+	aliases, patch = ldapBackfill(sn, u, ldap.LdapUser{UID: "taken"})
+	if len(patch) != 0 || !slices.Equal(aliases, u.Alias) {
+		t.Fatal("copied another user's UID")
+	}
+}
 
 func ldapTestSnapshot(users ...*data.User) *Snapshot {
 	sn := &Snapshot{Users: map[string]*data.User{}, Alias: map[string]string{}}

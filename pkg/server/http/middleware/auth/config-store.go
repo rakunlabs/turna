@@ -80,6 +80,16 @@ func (s *Store) GetLDAPConfig(ctx context.Context, id string) (*ConfigResource, 
 }
 
 func (s *Store) PutLDAPConfig(ctx context.Context, id string, config json.RawMessage, enabled bool, updatedBy string) (uint64, error) {
+	var cfg LDAPSettings
+	if err := json.Unmarshal(config, &cfg); err != nil {
+		return 0, fmt.Errorf("invalid LDAP config: %v: %w", err, errLDAPConfig)
+	}
+	if _, err := cfg.pruneDelay(); err != nil {
+		return 0, err
+	}
+	if _, err := cfg.profileInterval(); err != nil {
+		return 0, err
+	}
 	return s.putConfigResource(ctx, ldapConfigKind, id, config, enabled, updatedBy)
 }
 
