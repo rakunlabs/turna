@@ -113,6 +113,8 @@ export type SignupOptions = {
    * current page with `?flow=verify` appended.
    */
   redirectUri?: string;
+  /** Language of the mail, e.g. "tr". Empty uses the default of the server. */
+  lang?: string;
 };
 
 export type SignupResult = {
@@ -125,6 +127,8 @@ export type ResetRequestOptions = {
   email: string;
   /** Defaults to the current page with `?flow=reset` appended. */
   redirectUri?: string;
+  /** Language of the mail, e.g. "tr". Empty uses the default of the server. */
+  lang?: string;
 };
 
 export type PasskeyEnrollmentStatus = {
@@ -144,6 +148,19 @@ export type FlowState = {
   code: string;
 } | null;
 
+/** Stable reason of a failure, e.g. for translating its message. */
+export type LoginErrorCode =
+  | "invalid_credentials"
+  | "mfa_required"
+  | "invalid_totp"
+  | "too_many_requests"
+  | "code_expired"
+  | "account_exists"
+  | "network"
+  | "passkey_cancelled"
+  | "passkey_unsupported"
+  | "popup_blocked";
+
 /** Normalized error for every SDK operation. */
 export class LoginError extends Error {
   /** HTTP status when the failure came from a response. */
@@ -152,16 +169,24 @@ export class LoginError extends Error {
   credentials: boolean;
   /** True when the account needs a second factor; retry with `totp`. */
   mfaRequired: boolean;
+  /** Set for the failures the SDK can name; `message` is always set. */
+  code?: LoginErrorCode;
 
   constructor(
     message: string,
-    options?: { status?: number; credentials?: boolean; mfaRequired?: boolean },
+    options?: {
+      status?: number;
+      credentials?: boolean;
+      mfaRequired?: boolean;
+      code?: LoginErrorCode;
+    },
   ) {
     super(message);
     this.name = "LoginError";
     this.status = options?.status;
     this.credentials = options?.credentials ?? false;
     this.mfaRequired = options?.mfaRequired ?? false;
+    this.code = options?.code;
   }
 }
 
@@ -182,6 +207,12 @@ export type CreateLoginOptions = {
 // Credential-mismatch details are collapsed into one neutral message so a
 // login page never reveals whether the user or the password was wrong.
 const credentialErrors = ["password not match", "user not found", "secret not match"];
+// Details of the auth middleware with a stable meaning.
+const errorCodes: Record<string, LoginErrorCode> = {
+  "totp code invalid or already used": "invalid_totp",
+  "code not found or expired": "code_expired",
+  "account already exists": "account_exists",
+};
 const credentialMessage = "Invalid username or password";
 const loginSuccessMessage = "turna:login:success";
 const popupFlowParam = "turna_popup";
@@ -223,23 +254,36 @@ const responseError = async (response: Response): Promise<LoginError> => {
     return new LoginError("Enter the code from your authenticator app", {
       status: response.status,
       mfaRequired: true,
+      code: "mfa_required",
     });
   }
 
   if (typeof detail === "string" && detail) {
     if (credentialErrors.includes(detail.toLowerCase())) {
-      return new LoginError(credentialMessage, { status: response.status, credentials: true });
+      return new LoginError(credentialMessage, {
+        status: response.status,
+        credentials: true,
+        code: "invalid_credentials",
+      });
     }
 
-    return new LoginError(detail, { status: response.status });
+    return new LoginError(detail, {
+      status: response.status,
+      code: response.status === 429 ? "too_many_requests" : errorCodes[detail.toLowerCase()],
+    });
   }
 
   if (response.status === 401) {
-    return new LoginError(credentialMessage, { status: 401, credentials: true });
+    return new LoginError(credentialMessage, {
+      status: 401,
+      credentials: true,
+      code: "invalid_credentials",
+    });
   }
 
   return new LoginError(`Request failed with status ${response.status}`, {
     status: response.status,
+    code: response.status === 429 ? "too_many_requests" : undefined,
   });
 };
 
@@ -247,13 +291,14 @@ const asLoginError = (reason: unknown): LoginError => {
   if (reason instanceof LoginError) return reason;
   if (reason instanceof Error) {
     if (reason.name === "NotAllowedError") {
-      return new LoginError("Passkey was cancelled or timed out");
+      return new LoginError("Passkey was cancelled or timed out", { code: "passkey_cancelled" });
     }
     // A related-origin passkey (rp_id on another domain) is refused by
     // browsers without WebAuthn Related Origin Requests support.
     if (reason.name === "SecurityError") {
       return new LoginError(
         "This browser cannot use this site's passkeys here. Update the browser, or sign in another way.",
+        { code: "passkey_unsupported" },
       );
     }
 
@@ -268,7 +313,8 @@ const request = async (url: string | URL, init?: RequestInit): Promise<Response>
   try {
     response = await fetch(url, { credentials: "same-origin", ...init });
   } catch (reason) {
-    throw asLoginError(reason);
+    // fetch rejects only when no response arrived
+    throw new LoginError(asLoginError(reason).message, { code: "network" });
   }
 
   if (!response.ok) {
@@ -342,8 +388,9 @@ const newFlowID = (): string => {
 };
 
 /** Current page URL with a `flow` marker, used as mail magic-link target. */
-const pageURL = (flow: string): string =>
-  `${window.location.origin}${window.location.pathname}?flow=${flow}`;
+const pageURL = (flow: string, lang?: string): string =>
+  `${window.location.origin}${window.location.pathname}?flow=${flow}` +
+  (lang ? `&lang=${encodeURIComponent(lang)}` : "");
 
 // ---------------------------------------------------------------------------
 // Standalone helpers (also used by finish())
@@ -493,7 +540,9 @@ export class TurnaLogin {
    */
   async passkey(link: LoginLink, options?: PasskeyOptions): Promise<void> {
     if (!isWebAuthnSupported()) {
-      throw new LoginError("Passkeys are not supported in this browser");
+      throw new LoginError("Passkeys are not supported in this browser", {
+        code: "passkey_unsupported",
+      });
     }
 
     const rememberMe = options?.rememberMe ?? false;
@@ -509,7 +558,7 @@ export class TurnaLogin {
 
       const assertion = await startAuthentication(begin.options);
       if (!assertion) {
-        throw new LoginError("Passkey ceremony was cancelled");
+        throw new LoginError("Passkey ceremony was cancelled", { code: "passkey_cancelled" });
       }
 
       // remember_me is sent on both requests; the finish request controls
@@ -563,7 +612,9 @@ export class TurnaLogin {
    * derives the target user from the validated token; no user id is sent. */
   async enrollPasskey(options?: PasskeyEnrollmentOptions): Promise<void> {
     if (!isWebAuthnSupported()) {
-      throw new LoginError("Passkeys are not supported in this browser");
+      throw new LoginError("Passkeys are not supported in this browser", {
+        code: "passkey_unsupported",
+      });
     }
 
     try {
@@ -612,7 +663,9 @@ export class TurnaLogin {
     );
     if (!win) {
       return Promise.reject(
-        new LoginError("The sign-in window was blocked. Allow pop-ups and try again."),
+        new LoginError("The sign-in window was blocked. Allow pop-ups and try again.", {
+          code: "popup_blocked",
+        }),
       );
     }
 
@@ -693,7 +746,8 @@ export class TurnaLogin {
         name: options.name,
         email: options.email,
         password: options.password,
-        redirect_uri: options.redirectUri ?? pageURL("verify"),
+        redirect_uri: options.redirectUri ?? pageURL("verify", options.lang),
+        ...(options.lang ? { lang: options.lang } : {}),
       });
       const payload = data?.payload ?? {};
 
@@ -730,7 +784,8 @@ export class TurnaLogin {
     try {
       const data = await postJSON(link.password_reset_url, {
         email: options.email,
-        redirect_uri: options.redirectUri ?? pageURL("reset"),
+        redirect_uri: options.redirectUri ?? pageURL("reset", options.lang),
+        ...(options.lang ? { lang: options.lang } : {}),
       });
 
       return data?.payload?.message ?? "Check your email";

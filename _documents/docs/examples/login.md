@@ -128,3 +128,5 @@ server:
 ```
 
 Routes under `/api/*` return `407` instead of redirecting because `token_api_mode` sets `disable_redirect`. Browser routes use the default redirect behavior and send users to `/login/`.
+
+To put your logo, colors and texts on the login page, see [Customize the Login Page](/examples/login_ui).

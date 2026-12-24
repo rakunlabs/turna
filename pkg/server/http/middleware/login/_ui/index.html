@@ -11,12 +11,14 @@
   </style>
   <script>
     // Apply the stored theme before first paint to avoid a light flash.
+    var root = document.documentElement, t;
     try {
-      var t = localStorage.getItem("login-theme");
-      if (t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches)) {
-        document.documentElement.classList.add("dark");
-      }
-    } catch (e) { /* storage unavailable: stay light */ }
+      if (!("themeLock" in root.dataset)) t = localStorage.getItem("login-theme");
+    } catch (e) { /* storage unavailable: use the configured theme */ }
+    t = t || root.dataset.theme;
+    if (t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches)) {
+      root.classList.add("dark");
+    }
   </script>
   <script type="module" src="./src/main.ts" defer></script>
 

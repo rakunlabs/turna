@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Acme</title>
+  <style>
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; font: 16px/1.5 Georgia, serif; background: #fdf6e3; color: #3b2f1e; }
+    main { width: min(22rem, 100% - 2.5rem); }
+    h1 { font-weight: 400; font-size: 2rem; margin: 0 0 1.5rem; }
+    [hidden] { display: none !important; }
+    label { display: block; margin-bottom: 1rem; }
+    input:not([type=checkbox]) { box-sizing: border-box; width: 100%; padding: .5rem 0; border: 0; border-bottom: 1px solid #3b2f1e; background: none; font: inherit; }
+    button { width: 100%; margin-top: .75rem; padding: .7rem; border: 1px solid #3b2f1e; background: none; color: inherit; font: inherit; cursor: pointer; }
+    button[type=submit] { background: #3b2f1e; color: #fdf6e3; }
+    [role=alert] { min-height: 1.5rem; margin: 1rem 0 0; color: #a11; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1 id="title"></h1>
+    <form id="form" hidden>
+      <label>Username <input name="username" autocomplete="username" required /></label>
+      <label>Password <input name="password" type="password" autocomplete="current-password" required /></label>
+      <label id="totp" hidden>Authentication code <input name="totp" autocomplete="one-time-code" /></label>
+      <label id="remember"><input name="remember" type="checkbox" /> Keep me signed in</label>
+      <button type="submit">Sign in</button>
+    </form>
+    <div id="others"></div>
+    <p id="error" role="alert"></p>
+  </main>
+
+  <script type="module">
+    import { createLogin, isWebAuthnSupported } from "./auth/sdk.js";
+
+    const $ = (id) => document.getElementById(id);
+    const form = $("form");
+    const login = createLogin();
+    const methods = await login.methods();
+    const rememberMe = () => !methods.disable_remember_me && form.elements.remember.checked;
+
+    const run = async (flow) => {
+      $("error").textContent = "";
+      try {
+        await flow();
+        login.finish();
+      } catch (err) {
+        if (err.mfaRequired) $("totp").hidden = false;
+        $("error").textContent = err.message;
+      }
+    };
+
+    $("title").textContent = methods.title;
+    $("remember").hidden = !!methods.disable_remember_me;
+
+    const password = methods.provider.password?.[0];
+    form.hidden = !password;
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      run(() => login.password(password, {
+        username: form.elements.username.value,
+        password: form.elements.password.value,
+        totp: form.elements.totp.value || undefined,
+        rememberMe: rememberMe(),
+      }));
+    });
+
+    const addButton = (text, flow) => {
+      const button = document.createElement("button");
+      button.textContent = text;
+      button.addEventListener("click", () => run(flow));
+      $("others").append(button);
+    };
+
+    if (isWebAuthnSupported()) {
+      for (const link of methods.provider.passkey ?? []) {
+        addButton("Use a passkey", () => login.passkey(link, { rememberMe: rememberMe() }));
+      }
+    }
+    for (const link of methods.provider.code ?? []) {
+      addButton(`Continue with ${link.name}`, () => login.code(link, { rememberMe: rememberMe() }));
+    }
+  </script>
+</body>
+</html>

@@ -27,6 +27,7 @@ In containers the configuration usually comes from Consul or Vault instead, see 
 | [Basic Auth](/examples/basic_auth) | Protecting paths with htpasswd-style `basic_auth`. |
 | [MCP Authorization](/examples/mcp) | Turna as the OAuth authorization and resource server of a remote MCP server: discovery, dynamic registration, PKCE, resource-bound tokens, verified with the official MCP SDK client. |
 | [Login](/examples/login) | Browser sessions against an external OAuth2 provider with `session`, `login`, and `role`. |
+| [Customize the Login Page](/examples/login_ui) | Logo, colors, layout, languages and CSS of the login page, or a page of your own, with screenshots. |
 | [Kafka OAUTHBEARER With GCP](/examples/gcp_kafka) | `gcp_token` as a local token endpoint for Redpanda Console using X.509 workload identity federation. |
 
 ## Configuration and processes

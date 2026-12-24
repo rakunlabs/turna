@@ -1,0 +1,214 @@
+# Every way to customize the login page, one login middleware per path:
+#   CONFIG_FILE=testdata/config/login_ui.yml go run cmd/turna/main.go
+# and open http://localhost:8082/ to pick one. The providers are placeholders,
+# signing in does not work and the session has no token action.
+server:
+  entrypoints:
+    web:
+      address: ":8082"
+  http:
+    middlewares:
+      session:
+        session:
+          store:
+            active: file
+            file:
+              session_key: my_secret_key
+          provider:
+            acme:
+              name: Acme
+              password_flow: true
+              passkey: true
+              oauth2:
+                client_id: test
+                token_url: http://localhost:1/token
+                passkey_url: http://localhost:1/passkey
+                signup_url: http://localhost:1/signup
+                password_reset_url: http://localhost:1/reset
+            github:
+              name: GitHub
+              priority: 1
+              oauth2:
+                client_id: test
+                token_url: http://localhost:1/token
+                auth_url: http://localhost:1/auth
+      default:
+        login:
+          session_middleware: session
+          path:
+            base: /default/
+          info:
+            title: Acme Portal
+      brand:
+        login:
+          session_middleware: session
+          path:
+            base: /brand/
+          info:
+            title: Acme Portal
+          ui:
+            assets_folder: testdata/login_ui
+            logo: logo.svg
+            logo_dark: logo-dark.svg
+            favicon: favicon.svg
+            colors:
+              light:
+                primary: "#0f766e"
+              dark:
+                primary: "#2dd4bf"
+            subtitle: Sign in with your company account.
+            links:
+              - text: Privacy
+                url: https://example.com/privacy
+              - text: Help
+                url: https://example.com/help
+      split:
+        login:
+          session_middleware: session
+          path:
+            base: /split/
+          info:
+            title: Acme Portal
+          ui:
+            assets_folder: testdata/login_ui
+            logo: logo.svg
+            logo_dark: logo-dark.svg
+            favicon: favicon.svg
+            colors:
+              light:
+                primary: "#0f766e"
+              dark:
+                primary: "#2dd4bf"
+            layout: split
+            background: background.svg
+            subtitle: Sign in with your company account.
+            links:
+              - text: Privacy
+                url: https://example.com/privacy
+              - text: Help
+                url: https://example.com/help
+      turkish:
+        login:
+          session_middleware: session
+          path:
+            base: /turkish/
+          info:
+            title: Acme Portalı
+          ui:
+            assets_folder: testdata/login_ui
+            logo: logo.svg
+            logo_dark: logo-dark.svg
+            favicon: favicon.svg
+            colors:
+              light:
+                primary: "#0f766e"
+              dark:
+                primary: "#2dd4bf"
+            subtitle: Şirket hesabınızla giriş yapın.
+            lang: tr
+            texts:
+              sign_in: Oturum aç
+      languages:
+        login:
+          session_middleware: session
+          path:
+            base: /languages/
+          info:
+            title: Acme Portal
+          ui:
+            assets_folder: testdata/login_ui
+            logo: logo.svg
+            logo_dark: logo-dark.svg
+            favicon: favicon.svg
+            colors:
+              light:
+                primary: "#0f766e"
+              dark:
+                primary: "#2dd4bf"
+            languages: ["*"]
+            translations:
+              tr:
+                title: Acme Portalı
+              sv:
+                texts:
+                  sign_in: Logga in
+      css:
+        login:
+          session_middleware: session
+          path:
+            base: /css/
+          info:
+            title: Acme Portal
+          ui:
+            theme: light
+            disable_theme_switch: true
+            radius: "0"
+            colors:
+              light:
+                primary: "#e11d48"
+            css: |
+              .login-page { background: linear-gradient(160deg, #fde68a, #fb7185); }
+              .login-card { border: 2px solid #111827; box-shadow: 8px 8px 0 #111827; background-image: none; }
+              .login-title { text-transform: uppercase; letter-spacing: 0.05em; }
+              .btn-provider[data-provider="GitHub"] { background: #111827; color: #fff; }
+      custom:
+        login:
+          session_middleware: session
+          path:
+            base: /custom/
+          info:
+            title: Welcome to Acme
+          ui:
+            external_folder: true
+      custom_page:
+        folder:
+          path: testdata/login_ui/custom
+          prefix_path: /custom/
+          index: true
+          spa: true
+      menu:
+        hello:
+          headers:
+            Content-Type: text/html; charset=utf-8
+          message: |
+            <p><a href="/default/">default</a></p>
+            <p><a href="/brand/">brand</a></p>
+            <p><a href="/split/">split</a></p>
+            <p><a href="/turkish/">turkish</a></p>
+            <p><a href="/languages/">languages</a></p>
+            <p><a href="/css/">css</a></p>
+            <p><a href="/custom/">custom</a></p>
+    routers:
+      default:
+        path: /default/*
+        middlewares:
+          - default
+      brand:
+        path: /brand/*
+        middlewares:
+          - brand
+      split:
+        path: /split/*
+        middlewares:
+          - split
+      turkish:
+        path: /turkish/*
+        middlewares:
+          - turkish
+      languages:
+        path: /languages/*
+        middlewares:
+          - languages
+      css:
+        path: /css/*
+        middlewares:
+          - css
+      custom:
+        path: /custom/*
+        middlewares:
+          - custom
+          - custom_page
+      menu:
+        path: /*
+        middlewares:
+          - menu

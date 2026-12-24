@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { t } from "../helper/ui";
+
   export let id: string;
   export let name = "password";
   export let value = "";
@@ -26,7 +28,7 @@
   />
   <button
     type="button"
-    aria-label="Show password"
+    aria-label={$t("show_password")}
     aria-pressed={show}
     aria-controls={id}
     on:click={() => (show = !show)}

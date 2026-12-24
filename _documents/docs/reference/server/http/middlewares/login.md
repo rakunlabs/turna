@@ -50,6 +50,7 @@ server:
 | `path.status` | Override status route. Defaults to `{base}/auth/status`. |
 | `redirect.base_url` | Fixed external base URL for redirects. |
 | `redirect.schema` | Default redirect scheme. Defaults to `https` unless forwarded headers are set. |
+| `ui.*` | Logo, colors, layout, languages and CSS of the embedded page, see [Customize the Login Page](/examples/login_ui#ui-fields). |
 | `ui.external_folder` | Forward GET UI requests to the next middleware instead of serving embedded UI. |
 | `info.title` | Login UI title. |
 | `info.disable_remember_me` | Hide the remember-me choice on the login page and ignore `remember_me` in every flow; all sign-ins become standard sessions. Defaults to `false`. |
@@ -126,6 +127,7 @@ For `path.base: /login/`, default routes are:
 | `GET` | `/login/auth/info/ui` | Provider list for the UI. |
 | `GET` | `/login/auth/status` | Login status endpoint. |
 | `GET` | `/login/auth/sdk.js` | Login SDK ES module for custom login pages. Served with `Cache-Control: no-cache`, also when `ui.external_folder` is enabled. |
+| `GET` | `/login/auth/assets/*` | Files of `ui.assets_folder`, only when it is set. |
 | `GET` | `/login/auth/sdk.d.ts` | Bundled TypeScript declarations for the SDK, for download into custom login UI projects. |
 
 `/login/auth/info/ui` and `/login/?auth_info=true` remain compatibility aliases for the methods response. New integrations should use `/login/auth/methods`. All methods responses carry `Cache-Control: no-store` because provider and self-service capabilities can change at runtime.
@@ -168,6 +170,32 @@ The canonical endpoint uses the standard payload envelope. A response with one p
 Each link is one login choice: `name` is a display label (not guaranteed to be unique) and `url` is the endpoint to use for that flow — always take it from the manifest instead of hard-coding routes, so `path.*` overrides and `path.base_url` keep working. The `signup_*`, `password_reset_*` and `password_min_length` fields appear only on password providers whose auth middleware enables those features. `disable_remember_me: true` is added next to `title` when the remember-me choice must be hidden; the field is omitted when false. Provider groups without any entry may be `null`.
 
 The two compatibility aliases keep their historic unwrapped `{title, provider}` response.
+
+## Customize the page
+
+The `ui` fields change the embedded page without replacing it:
+
+```yaml
+login:
+  login:
+    session_middleware: session
+    path:
+      base: /login/
+    info:
+      title: Acme Portal
+    ui:
+      assets_folder: ./login-assets # public at {base}/auth/assets/
+      logo: logo.svg
+      layout: split
+      background: background.svg
+      colors:
+        light:
+          primary: "#0f766e"
+```
+
+![Customized login page](/assets/login/split.png)
+
+[Customize the Login Page](/examples/login_ui) shows every option with screenshots, including the 14 built-in languages and custom CSS.
 
 ## Custom login UI
 
@@ -241,12 +269,12 @@ The middleware serves its complete flow logic as a framework-agnostic, zero-depe
 | `password(link, {username, password, totp?, rememberMe?, extra?})` | Password flow. Resolves when the session cookie is set. When it rejects with `LoginError.mfaRequired`, ask for an authenticator or recovery code and call it again with `totp`. |
 | `passkey(link, {username?, rememberMe?})` | Two-request WebAuthn ceremony, including all base64url conversions. Omitting `username` starts the discoverable, username-less flow: the browser lists resident passkeys and the user picks an account. |
 | `code(link, {rememberMe?, target?, features?, signal?, onPopupClosed?})` | OAuth2 popup flow. Each call mints a flow id, sends it as `turna_flow`, and waits for the matching `auth_verify_<flow>` cookie, so a nested sign-in inside the popup can never complete this call. A message from the exact popup triggers the authoritative cookie check; polling the same cookie remains the COOP fallback. Rejects when the popup is blocked or `signal` aborts. `onPopupClosed` is a one-shot hint for showing a "window closed?" message while the flow keeps waiting. `features` defaults to a centered popup *window* — browsers ignore scripted focus on background tabs, so only closing a real popup window reliably brings the opener back to front; pass `features: ""` to open a tab instead. |
-| `signup(link, {email, password, name?, redirectUri?})` | Self-registration; returns `{message, verificationRequired}`. |
-| `signupVerify(link, code)` / `resetRequest(link, {email})` / `resetConfirm(link, code, password)` | Email verification and forgot-password flows. |
+| `signup(link, {email, password, name?, redirectUri?, lang?})` | Self-registration; `lang` is the language of the mail and the new account; returns `{message, verificationRequired}`. |
+| `signupVerify(link, code)` / `resetRequest(link, {email, lang?})` / `resetConfirm(link, code, password)` | Email verification and forgot-password flows. |
 | `passkeyEnrollmentStatus()` | Reads Auth's optional post-login enrollment policy for the current validated session and honors its browser-local snooze marker. Policy failures do not invalidate the completed login. |
 | `enrollPasskey({name?})` / `snoozePasskeyEnrollment(status)` | Run the WebAuthn registration ceremony for the session subject, or defer the always-optional prompt for Auth's configured duration. |
 | `finish()` | Safe post-login navigation: reloads inside Turna's own authorization-code flow, otherwise follows the validated `redirect_path` query parameter, and only with nothing left to follow relays verified completion to a same-origin opener and closes. A pending `redirect_path` always wins: an intermediate login page in a nested flow is a popup that still has an authorize URL to walk back through. |
-| `isWebAuthnSupported()`, `flowFromURL()`, `getRedirectPath()`, `isResponseTypeCode()`, `LoginError` | Helpers: hide passkey buttons on unsupported browsers, prefill verify/reset forms from mail magic links (`?flow=...&code=...`), and branch on normalized errors (`status`, `credentials`). |
+| `isWebAuthnSupported()`, `flowFromURL()`, `getRedirectPath()`, `isResponseTypeCode()`, `LoginError` | Helpers: hide passkey buttons on unsupported browsers, prefill verify/reset forms from mail magic links (`?flow=...&code=...`), and branch on normalized errors (`status`, `credentials`, `code`). |
 
 Honor `methods.disable_remember_me`: hide the remember-me choice when it is true (the server forces `remember_me` off anyway).
 

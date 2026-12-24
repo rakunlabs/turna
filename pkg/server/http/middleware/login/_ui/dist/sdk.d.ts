@@ -79,6 +79,8 @@ export type SignupOptions = {
 	 * current page with `?flow=verify` appended.
 	 */
 	redirectUri?: string;
+	/** Language of the mail, e.g. "tr". Empty uses the default of the server. */
+	lang?: string;
 };
 export type SignupResult = {
 	message: string;
@@ -89,6 +91,8 @@ export type ResetRequestOptions = {
 	email: string;
 	/** Defaults to the current page with `?flow=reset` appended. */
 	redirectUri?: string;
+	/** Language of the mail, e.g. "tr". Empty uses the default of the server. */
+	lang?: string;
 };
 export type PasskeyEnrollmentStatus = {
 	prompt: boolean;
@@ -104,6 +108,8 @@ export type FlowState = {
 	flow: "verify" | "reset";
 	code: string;
 } | null;
+/** Stable reason of a failure, e.g. for translating its message. */
+export type LoginErrorCode = "invalid_credentials" | "mfa_required" | "invalid_totp" | "too_many_requests" | "code_expired" | "account_exists" | "network" | "passkey_cancelled" | "passkey_unsupported" | "popup_blocked";
 /** Normalized error for every SDK operation. */
 export declare class LoginError extends Error {
 	/** HTTP status when the failure came from a response. */
@@ -112,10 +118,13 @@ export declare class LoginError extends Error {
 	credentials: boolean;
 	/** True when the account needs a second factor; retry with `totp`. */
 	mfaRequired: boolean;
+	/** Set for the failures the SDK can name; `message` is always set. */
+	code?: LoginErrorCode;
 	constructor(message: string, options?: {
 		status?: number;
 		credentials?: boolean;
 		mfaRequired?: boolean;
+		code?: LoginErrorCode;
 	});
 }
 export type CreateLoginOptions = {

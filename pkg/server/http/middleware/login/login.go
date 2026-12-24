@@ -84,15 +84,11 @@ type PathFixed struct {
 	ResetConfirm   string
 	SDK            string
 	SDKTypes       string
+	Assets         string
 }
 
 type Request struct {
 	InsecureSkipVerify bool `cfg:"insecure_skip_verify"`
-}
-
-type UI struct {
-	ExternalFolder bool         `cfg:"external_folder"`
-	uiHandler      http.Handler `cfg:"-"`
 }
 
 // methodsGroup matches both the configured methods route and its canonical
@@ -216,6 +212,12 @@ func (m *Login) Middleware(ctx context.Context) (func(http.Handler) http.Handler
 		return nil, err
 	}
 
+	m.pathFixed.Assets = path.Join(m.Path.Base, "auth/assets")
+
+	if err := m.setAssets(); err != nil {
+		return nil, err
+	}
+
 	// state cookie settings
 	if m.StateCookie.CookieName == "" {
 		m.StateCookie.CookieName = "auth_state"
@@ -298,6 +300,12 @@ func (m *Login) Middleware(ctx context.Context) (func(http.Handler) http.Handler
 
 				if urlPath == m.pathFixed.SDKTypes {
 					m.SDKTypesHandler(w, r)
+
+					return
+				}
+
+				if m.UI.assetsHandler != nil && strings.HasPrefix(urlPath, m.pathFixed.Assets+"/") {
+					m.UI.assetsHandler.ServeHTTP(w, r)
 
 					return
 				}

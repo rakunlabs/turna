@@ -1,9 +1,6 @@
 import "@/style/global.scss";
 import { mount } from "svelte";
 import App from "@/App.svelte";
+import { initLanguage } from "@/helper/ui";
 
-const app = mount(App, {
-  target: document.body,
-});
-
-export default app;
+initLanguage().then(() => mount(App, { target: document.body }));

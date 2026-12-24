@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { t } from "../helper/ui";
+
   export let checked = false;
 </script>
 
@@ -9,5 +11,5 @@
     bind:checked
     class="h-4 w-4 shrink-0 rounded border-line bg-field text-brand focus:ring-2 focus:ring-brand/30"
   />
-  <span class="font-medium text-ink">Keep me signed in</span>
+  <span class="font-medium text-ink">{$t("remember_me")}</span>
 </label>

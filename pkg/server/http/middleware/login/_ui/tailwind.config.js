@@ -8,6 +8,8 @@ module.exports = {
   darkMode: "class", // or 'media' or 'class'
   theme: {
     extend: {
+      fontFamily: { sans: "var(--font-sans)" },
+      borderRadius: { lg: "var(--radius)", md: "calc(var(--radius) - 2px)" },
       colors: {
         canvas: token("canvas"),
         surface: token("surface"),

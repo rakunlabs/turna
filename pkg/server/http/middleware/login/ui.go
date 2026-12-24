@@ -19,6 +19,16 @@ func (m *Login) SetUI() (func(http.Handler) http.Handler, error) {
 		return nil, err
 	}
 
+	index, err := fs.ReadFile(f, "index.html")
+	if err != nil {
+		return nil, fmt.Errorf("login page is not embedded: %w", err)
+	}
+
+	index, err = m.customizeIndex(index)
+	if err != nil {
+		return nil, err
+	}
+
 	folder := folder.Folder{
 		Index:          true,
 		StripIndexName: true,
@@ -43,6 +53,7 @@ func (m *Login) SetUI() (func(http.Handler) http.Handler, error) {
 	}
 
 	folder.SetFs(http.FS(f))
+	folder.SetCustomContent(customIndexContent(index))
 
 	return folder.Middleware()
 }
