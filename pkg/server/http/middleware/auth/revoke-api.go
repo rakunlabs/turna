@@ -45,6 +45,10 @@ func (m *Auth) revocationStatus(ctx context.Context, kind, id string) (bool, err
 }
 
 func (m *Auth) claimsRevoked(ctx context.Context, claims jwt.MapClaims) (bool, error) {
+	if m.passwordChangedSince(claims) {
+		return true, nil
+	}
+
 	jti, _ := claims["jti"].(string)
 	sid, _ := claims["sid"].(string)
 	revoked, err := m.revocationStatus(ctx, flowKindRevoked, jti)
@@ -53,6 +57,32 @@ func (m *Auth) claimsRevoked(ctx context.Context, claims jwt.MapClaims) (bool, e
 	}
 
 	return m.revocationStatus(ctx, flowKindRevokedSession, sid)
+}
+
+// AccessClaimsRevoked implements session.InfClaimsRevocationChecker.
+func (m *Auth) AccessClaimsRevoked(ctx context.Context, claims map[string]any) (bool, error) {
+	return m.claimsRevoked(ctx, claims)
+}
+
+// passwordChangedSince reports whether the user's password changed after the
+// sign-in the token belongs to.
+func (m *Auth) passwordChangedSince(claims jwt.MapClaims) bool {
+	if m.cache == nil {
+		return false
+	}
+
+	sub, _ := claims["sub"].(string)
+	user := m.cache.Snapshot().Users[sub]
+	if user == nil || user.PasswordChangedAt == 0 {
+		return false
+	}
+
+	authTime := claimInt64(claims["auth_time"])
+	if authTime == 0 {
+		authTime = claimInt64(claims["iat"])
+	}
+
+	return authTime < user.PasswordChangedAt
 }
 
 func claimInt64(value any) int64 {

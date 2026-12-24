@@ -333,8 +333,17 @@ func (m *OAuth2Resource) protect(w http.ResponseWriter, r *http.Request, next ht
 	if m.getCheckRevocation() {
 		jti, _ := claims["jti"].(string)
 		sid, _ := claims["sid"].(string)
-		if checker, ok := issuer.(familyRevocationChecker); ok {
-			revoked, err := checker.TokenClaimsRevoked(r.Context(), jti, sid)
+		claimsChecker, byClaims := issuer.(session.InfClaimsRevocationChecker)
+		if checker, ok := issuer.(familyRevocationChecker); ok || byClaims {
+			var (
+				revoked bool
+				err     error
+			)
+			if byClaims {
+				revoked, err = claimsChecker.AccessClaimsRevoked(r.Context(), claims)
+			} else {
+				revoked, err = checker.TokenClaimsRevoked(r.Context(), jti, sid)
+			}
 			if err != nil {
 				httputil.HandleError(w, httputil.NewError("cannot check token revocation", err, http.StatusServiceUnavailable))
 

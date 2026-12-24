@@ -163,6 +163,21 @@ func hashUserPassword(details map[string]any) error {
 	return nil
 }
 
+// trackPasswordChange stamps user when its stored password differs from the
+// previous hash, which ends the sessions signed in with the old one, and
+// forgets failed attempts so the new password works right away.
+func trackPasswordChange(ctx context.Context, tx *sql.Tx, user *data.User, previousHash string) error {
+	if cast.ToString(user.Details["password"]) == previousHash {
+		return nil
+	}
+
+	user.PasswordChangedAt = time.Now().Unix()
+
+	_, err := tx.ExecContext(ctx, `DELETE FROM auth_password_attempts WHERE id = $1`, passwordAttemptUserKey(user.ID))
+
+	return err
+}
+
 func (s *Store) txUserByID(ctx context.Context, tx *sql.Tx, id string) (*data.User, error) {
 	var doc types.RawJSON
 	var detailsEnc types.Null[string]
@@ -233,6 +248,7 @@ func (s *Store) txAliasConflict(ctx context.Context, tx *sql.Tx, alias []string,
 
 func (s *Store) CreateUser(ctx context.Context, user data.User) (string, error) {
 	user.ID = ulid.Make().String()
+	user.PasswordChangedAt = 0
 
 	if err := hashUserPassword(user.Details); err != nil {
 		return "", err
@@ -310,6 +326,11 @@ func (s *Store) PutUser(ctx context.Context, user data.User) error {
 			}
 		}
 
+		user.PasswordChangedAt = found.PasswordChangedAt
+		if err := trackPasswordChange(ctx, tx, &user, cast.ToString(found.Details["password"])); err != nil {
+			return err
+		}
+
 		return s.txUpdateUser(ctx, tx, &user)
 	})
 
@@ -322,6 +343,8 @@ func (s *Store) PatchUser(ctx context.Context, id string, patch data.UserPatch) 
 		if err != nil {
 			return err
 		}
+
+		previousHash := cast.ToString(user.Details["password"])
 
 		if patch.Alias != nil {
 			if err := s.txAliasConflict(ctx, tx, *patch.Alias, id); err != nil {
@@ -388,6 +411,10 @@ func (s *Store) PatchUser(ctx context.Context, id string, patch data.UserPatch) 
 
 		if patch.IsActive != nil {
 			user.Disabled = !*patch.IsActive
+		}
+
+		if err := trackPasswordChange(ctx, tx, user, previousHash); err != nil {
+			return err
 		}
 
 		normalizeUser(user)
@@ -556,8 +583,12 @@ func (s *Store) UpdateUserPassword(ctx context.Context, id string, password stri
 			user.Details = map[string]any{}
 		}
 
+		previousHash := cast.ToString(user.Details["password"])
 		user.Details["password"] = password
 		if err := hashUserPassword(user.Details); err != nil {
+			return err
+		}
+		if err := trackPasswordChange(ctx, tx, user, previousHash); err != nil {
 			return err
 		}
 

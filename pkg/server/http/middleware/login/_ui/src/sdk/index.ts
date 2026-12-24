@@ -65,6 +65,11 @@ export type RememberOption = {
 export type PasswordOptions = RememberOption & {
   username: string;
   password: string;
+  /**
+   * Authenticator or recovery code. Ask for it and call again with the same
+   * credentials when the first attempt fails with `LoginError.mfaRequired`.
+   */
+  totp?: string;
   /** Extra JSON fields merged into the token request body. */
   extra?: Record<string, unknown>;
 };
@@ -145,12 +150,18 @@ export class LoginError extends Error {
   status?: number;
   /** True for wrong username/password/secret style failures. */
   credentials: boolean;
+  /** True when the account needs a second factor; retry with `totp`. */
+  mfaRequired: boolean;
 
-  constructor(message: string, options?: { status?: number; credentials?: boolean }) {
+  constructor(
+    message: string,
+    options?: { status?: number; credentials?: boolean; mfaRequired?: boolean },
+  ) {
     super(message);
     this.name = "LoginError";
     this.status = options?.status;
     this.credentials = options?.credentials ?? false;
+    this.mfaRequired = options?.mfaRequired ?? false;
   }
 }
 
@@ -185,11 +196,13 @@ const enrollmentSnoozePrefix = "turna:passkey-enrollment:";
  * OAuth2 error body, and map credential failures to a friendly message. */
 const responseError = async (response: Response): Promise<LoginError> => {
   let detail: string | undefined;
+  let code: unknown;
 
   try {
     const data = await response.json();
     if (data && typeof data === "object") {
       detail = data.message ?? data.error_description ?? data.error;
+      code = data.error;
     } else if (typeof data === "string") {
       detail = data;
     }
@@ -204,6 +217,13 @@ const responseError = async (response: Response): Promise<LoginError> => {
     } catch {
       // keep detail as-is
     }
+  }
+
+  if (code === "mfa_required") {
+    return new LoginError("Enter the code from your authenticator app", {
+      status: response.status,
+      mfaRequired: true,
+    });
   }
 
   if (typeof detail === "string" && detail) {
@@ -457,6 +477,7 @@ export class TurnaLogin {
         ...options.extra,
         username: options.username,
         password: options.password,
+        ...(options.totp ? { totp: options.totp } : {}),
         remember_me: options.rememberMe ?? false,
       });
     } catch (reason) {

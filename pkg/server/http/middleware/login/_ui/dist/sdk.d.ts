@@ -34,6 +34,11 @@ export type RememberOption = {
 export type PasswordOptions = RememberOption & {
 	username: string;
 	password: string;
+	/**
+	 * Authenticator or recovery code. Ask for it and call again with the same
+	 * credentials when the first attempt fails with `LoginError.mfaRequired`.
+	 */
+	totp?: string;
 	/** Extra JSON fields merged into the token request body. */
 	extra?: Record<string, unknown>;
 };
@@ -105,9 +110,12 @@ export declare class LoginError extends Error {
 	status?: number;
 	/** True for wrong username/password/secret style failures. */
 	credentials: boolean;
+	/** True when the account needs a second factor; retry with `totp`. */
+	mfaRequired: boolean;
 	constructor(message: string, options?: {
 		status?: number;
 		credentials?: boolean;
+		mfaRequired?: boolean;
 	});
 }
 export type CreateLoginOptions = {

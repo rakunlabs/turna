@@ -30,7 +30,7 @@ func TestIssuerPasswordTokenCarriesRememberMe(t *testing.T) {
 	m := &Login{}
 	r := httptest.NewRequest(http.MethodPost, "https://example.com/login", nil)
 
-	_, status, err := m.IssuerPasswordToken(r, "remember-auth", "user", "secret", true, &session.Oauth2{ClientID: "ui"})
+	_, status, err := m.IssuerPasswordToken(r, "remember-auth", "user", "secret", "123456", true, &session.Oauth2{ClientID: "ui"})
 	if err != nil || status != http.StatusOK {
 		t.Fatalf("password token: status=%d err=%v", status, err)
 	}

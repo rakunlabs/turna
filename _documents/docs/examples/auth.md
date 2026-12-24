@@ -64,6 +64,15 @@ server:
             redis:
               address: redis:6379
 
+      login_guard:
+        bad_behavior: # bans IPs that keep failing to sign in
+          status_codes: ["400", "401", "429"]
+          threshold: 10
+          window: 5m
+          ban_time: 15m
+          trusted_proxies:
+            - 10.0.0.0/8 # the proxy publishing https://apps.example.com
+
       logout:
         set:
           values:
@@ -80,6 +89,7 @@ server:
       login:
         path: /auth/login/*
         middlewares:
+          - login_guard
           - login
       logout:
         path: /auth/logout/*
@@ -101,6 +111,7 @@ How the pieces fit:
 - `auth` serves the IAM API, OAuth2/OIDC endpoints and the embedded management UI under `/auth`. Runtime settings (token lifetimes, clients, providers, LDAP, TOTP, passkeys, ...) live in PostgreSQL and are managed through `/auth/ui/`.
 - `session` references the auth middleware by name (`auth_middleware`), so JWT validation and token refresh happen in-process without HTTP self-calls. `auth_skip_paths` keeps the public OAuth2 plane and the public permissions of `auth` reachable without a login.
 - `login` renders the login page at `/auth/login/`. `/auth/logout/` sets the `logout` flag, which makes `login` revoke the tokens and delete the session.
+- `login_guard` bans client IPs after repeated failed sign-ins. Set `trusted_proxies` to your proxy, otherwise all users share its IP and are banned together. See [Brute force protection](/reference/server/http/middlewares/login#brute-force-protection).
 - `check` is the permission endpoint other Turna instances call with [`iam_check`](/reference/server/http/middlewares/iam_check). The `host: auth` rule matches the internal service name, so the endpoint is not published on the public host.
 - `cookie_name`, `session_key` and the Redis `key_prefix` are the contract with the other applications: every Turna that should see the same login uses the same three values.
 

@@ -26,6 +26,8 @@
   let loaded = false;
   let loadError = "";
   let rememberMe = false;
+  // set once the server asks for a second factor for the entered credentials
+  let mfaRequired = false;
 
   // theme: user choice persisted in localStorage; "system" follows the OS.
   type Theme = "light" | "dark" | "system";
@@ -137,6 +139,7 @@
 
   const switchView = (next: View) => {
     view = next;
+    mfaRequired = false;
     error = "";
     notice = "";
   };
@@ -296,6 +299,7 @@
       await loginClient.password(passwordLink, {
         username: data.username,
         password: data.password,
+        totp: data.totp?.trim(),
         rememberMe,
         extra: data,
       });
@@ -304,7 +308,11 @@
 
       return;
     } catch (reason: unknown) {
-      error = errorMessage(reason);
+      if (reason instanceof LoginError && reason.mfaRequired && !mfaRequired) {
+        mfaRequired = true;
+      } else {
+        error = errorMessage(reason);
+      }
     } finally {
       working = false;
     }
@@ -530,7 +538,7 @@
               {#if (authInfo.provider.password?.length ?? 0) > 1}
                 <div>
                   <label class="block text-sm font-medium" for="provider">Sign in with</label>
-                  <select id="provider" bind:value={providerSelected} class="field">
+                  <select id="provider" bind:value={providerSelected} on:change={() => (mfaRequired = false)} class="field">
                     {#each authInfo.provider.password ?? [] as provider}
                       <option value={provider.name}>{provider.name}</option>
                     {/each}
@@ -545,6 +553,7 @@
                   name="username"
                   required
                   bind:value={username}
+                  on:input={() => (mfaRequired = false)}
                   autocomplete="username"
                   autocapitalize="none"
                   spellcheck="false"
@@ -563,6 +572,26 @@
                 </div>
                 <PasswordInput id="password" name="password" autocomplete="current-password" required />
               </div>
+              {#if mfaRequired}
+                <div>
+                  <label class="block text-sm font-medium" for="totp">Authentication code</label>
+                  <input
+                    id="totp"
+                    type="text"
+                    name="totp"
+                    required
+                    autocomplete="one-time-code"
+                    autocapitalize="none"
+                    spellcheck="false"
+                    aria-describedby="totp-hint"
+                    class="field font-mono tracking-wide"
+                    use:focusOnMount
+                  />
+                  <p id="totp-hint" class="mt-1.5 text-xs text-muted">
+                    Enter the code from your authenticator app, or a recovery code.
+                  </p>
+                </div>
+              {/if}
               {#if showRememberMe}
                 <RememberMe bind:checked={rememberMe} />
               {/if}

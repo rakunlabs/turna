@@ -713,7 +713,18 @@ func (m *Auth) APIToken(w http.ResponseWriter, r *http.Request) {
 				stored = user.User
 			}
 
+			attemptKey := passwordAttemptAliasKey(accessTokenRequest.Username)
+			if user != nil {
+				attemptKey = passwordAttemptUserKey(user.ID)
+			}
+			if !m.allowPasswordAttempt(w, r, attemptKey) {
+				return
+			}
+
 			source, ok, err := m.LdapCheckPassword(stored, accessTokenRequest.Username, accessTokenRequest.Password)
+			if err != nil {
+				m.returnPasswordAttempt(r.Context(), attemptKey)
+			}
 			if errors.Is(err, errLDAPSourceExcluded) {
 				httputil.HandleError(w, AccessTokenErrorResponse{
 					Error:            "invalid_grant",
@@ -741,6 +752,8 @@ func (m *Auth) APIToken(w http.ResponseWriter, r *http.Request) {
 
 				return
 			}
+
+			m.clearPasswordAttempts(r.Context(), attemptKey)
 
 			// a user without a source key, whose configs were removed, or that
 			// still holds a config id from before keys is adopted by the key
@@ -787,6 +800,11 @@ func (m *Auth) APIToken(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 
+			attemptKey := passwordAttemptUserKey(user.ID)
+			if !m.allowPasswordAttempt(w, r, attemptKey) {
+				return
+			}
+
 			password, _ := user.Details["password"].(string)
 			if password == "" || compareBcryptBase64(password, accessTokenRequest.Password) != nil {
 				httputil.HandleError(w, AccessTokenErrorResponse{
@@ -797,6 +815,8 @@ func (m *Auth) APIToken(w http.ResponseWriter, r *http.Request) {
 
 				return
 			}
+
+			m.clearPasswordAttempts(r.Context(), attemptKey)
 		}
 
 		if !m.requireLoginTOTP(w, r, user.ID, accessTokenRequest.TOTP) {

@@ -16,7 +16,7 @@ import (
 
 // IssuerPasswordToken runs the password grant in-process against a registered
 // issuer (auth middleware) instead of calling token_url over HTTP.
-func (m *Login) IssuerPasswordToken(r *http.Request, issuerName, username, password string, rememberMe bool, oauth2 *session.Oauth2) ([]byte, int, error) {
+func (m *Login) IssuerPasswordToken(r *http.Request, issuerName, username, password, totp string, rememberMe bool, oauth2 *session.Oauth2) ([]byte, int, error) {
 	issuer := session.IssuerRegistry.Get(issuerName)
 	if issuer == nil {
 		return nil, http.StatusInternalServerError, fmt.Errorf("issuer %q not found", issuerName)
@@ -36,6 +36,9 @@ func (m *Login) IssuerPasswordToken(r *http.Request, issuerName, username, passw
 	}
 	if rememberMe {
 		uValues.Set("remember_me", "true")
+	}
+	if totp != "" {
+		uValues.Set("totp", totp)
 	}
 
 	body, statusCode, err := issuer.IssueToken(r, uValues)
@@ -96,11 +99,14 @@ func (m *Login) RemotePasskeyToken(r *http.Request, passkeyURL string, body []by
 	return respBody, statusCode, nil
 }
 
-func (m *Login) PasswordToken(ctx context.Context, username, password string, rememberMe bool, oauth2 *session.Oauth2) ([]byte, int, error) {
+func (m *Login) PasswordToken(ctx context.Context, username, password, totp string, rememberMe bool, oauth2 *session.Oauth2) ([]byte, int, error) {
 	uValues := url.Values{
 		"grant_type": {"password"},
 		"username":   {username},
 		"password":   {password},
+	}
+	if totp != "" {
+		uValues.Set("totp", totp)
 	}
 	if len(oauth2.Scopes) > 0 {
 		uValues.Set("scope", strings.Join(oauth2.Scopes, " "))

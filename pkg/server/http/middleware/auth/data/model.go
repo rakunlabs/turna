@@ -155,6 +155,10 @@ type User struct {
 	TmpRoleIDs       []TmpID `json:"tmp_role_ids"`
 	TmpPermissionIDs []TmpID `json:"tmp_permission_ids"`
 
+	// PasswordChangedAt (unix seconds) ends every session signed in before it.
+	// Managed by the store; values sent by clients are ignored.
+	PasswordChangedAt int64 `json:"password_changed_at,omitempty"`
+
 	AllRolePermanentIDs []string `json:"-"`
 	AllRoleTmpIDs       []MixID  `json:"-"`
 	AllPermTmpIDs       []MixID  `json:"-"`

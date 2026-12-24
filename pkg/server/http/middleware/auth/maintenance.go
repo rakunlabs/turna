@@ -39,6 +39,10 @@ func (m *Auth) watchFlowCleanup(ctx context.Context) {
 			slog.Info("auth flow cleanup completed", "deleted", deleted)
 		}
 
+		if err := m.store.PrunePasswordAttempts(ctx); err != nil {
+			slog.Error("auth password attempt cleanup failed", "error", err.Error())
+		}
+
 		m.pruneAuditEvents(ctx)
 	}
 

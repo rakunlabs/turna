@@ -438,6 +438,7 @@ Token notes:
 - `client_credentials` authenticates service accounts via the `secret` detail. With the `mtls` setting enabled and no secret provided, a client certificate verified during the native TLS handshake or by an explicitly trusted TLS-terminating proxy is matched against the service account's `cert_fingerprint` (sha256 of the DER cert) or `cert_subject` detail.
 - `password` checks local users with bcrypt, or LDAP when the user is not `local`. Unknown LDAP users are created on first successful sync.
 - The `password` settings namespace makes those sources explicit and switchable: `disabled` rejects the grant entirely, `local_disabled`/`ldap_disabled` block one source, `ldap_register_disabled` stops auto-creating unknown users from LDAP. An unknown alias must pass its LDAP bind before any directory sync; first-login sync queries only that user's group memberships rather than loading the complete group tree. Managed in the UI under *OAuth2 → Password Login*.
+- Wrong passwords are throttled per account, see [Brute force protection](#brute-force-protection).
 - Users with a confirmed TOTP secret must send a `totp` form field on the password grant; a missing code answers `401` with `error=mfa_required`. A single-use recovery code is accepted in place of the TOTP code.
 - OAuth clients come from `/auth/v1/oauth/clients`; service accounts work as a confidential-client fallback. Empty secrets are accepted only for OAuth client records explicitly marked `public` (including dynamic `token_endpoint_auth_method=none` clients), and only on flows that support public clients. A service account without a secret must authenticate `client_credentials` with mTLS.
 - Token lifetimes come from the `token` settings namespace (default access `15m`, standard session `24h`, remembered idle window `168h` / 7 days, remembered-session maximum `720h` / 30 days).
@@ -466,7 +467,22 @@ Token notes:
 - **Resource indicators (RFC 8707):** `resource` parameters on `/oauth2/authorize`, `/oauth2/auth/{provider}` and the token endpoint land in the access token `aud` claim (next to `turna-auth`), so resource servers can require their own identifier. A client record may pin allowed resources with `resources` (prefix match; empty allows any).
 
 - **Client ID Metadata Documents:** a `client_id` that is an HTTPS URL with a path (e.g. Claude Code's `https://claude.ai/oauth/claude-code-client-metadata`) needs no registration — the document is fetched live (public addresses only, no redirects, 5 KB cap, JSON) and describes a public PKCE client with exact-match `redirect_uris`. To pin policy for such a client, save a client record **under the URL as its id** (the client API accepts slashes in ids): its `resources`, `scope`, `skip_consent` and `roles_claim` overlay the live document, while identity and redirect targets stay authoritative in the fetched metadata. If the metadata host is unreachable, a stored record acts as a full fallback (then its own `redirect_uris`/`whitelist_urls` apply).
+- **Password change:** changing or resetting a password ends every session of the user signed in before it, including the current one. Refresh, userinfo, introspection and token exchange refuse their tokens immediately; [`session`](./session) refuses the access token with `check_revocation`, otherwise when it expires. API keys are not affected.
 - **Revocation:** access tokens use their `jti`; revoking a refresh token stores one `revoked_session` record for its `sid`, invalidating old and new family members together. Expired flow/revoke rows are purged at startup, hourly, or manually with `POST /auth/v1/maintenance/flow-codes/purge`.
+
+### Brute force protection
+
+Failed passwords are counted per account in PostgreSQL, so all replicas share the count and changing the client IP does not help. It covers local and LDAP passwords and the current password on the self-service password change.
+
+| Wrong passwords in a row | Wait before the next attempt |
+| --- | --- |
+| 1-4 | none |
+| 5 | 10 seconds |
+| each further one | doubles, up to 5 minutes |
+
+During the wait every attempt, even with the correct password, answers `429` with `error=invalid_grant` and a `Retry-After` header. These attempts are not counted and do not extend the wait. A correct password, a password change or reset, or an hour without attempts clears the count. When LDAP cannot be reached the attempt is not counted.
+
+Accounts are never locked permanently, but someone who keeps sending wrong passwords can delay password sign-in for that account. Passkeys and sign-in through other providers are not affected. Add an IP based limit in front as well, it stops one client from trying many accounts: see [`login`](./login#brute-force-protection).
 
 ### Local authorize + consent
 

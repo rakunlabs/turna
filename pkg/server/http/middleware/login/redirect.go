@@ -187,6 +187,10 @@ func (m *Login) AuthCodeReturn(w http.ResponseWriter, r *http.Request, customCla
 		return
 	}
 
+	// the sign-in time carries over, so a password change also ends sessions
+	// created from an older one
+	authTime, _ := customClaim.Map["auth_time"].(float64)
+
 	// Bind the code to the requesting client and redirect target; the auth
 	// middleware token endpoint rejects codes without these bindings
 	// (RFC 6749 §4.1.3).
@@ -198,6 +202,7 @@ func (m *Login) AuthCodeReturn(w http.ResponseWriter, r *http.Request, customCla
 		RedirectURI:         redirectURI,
 		CodeChallenge:       codeChallenge,
 		CodeChallengeMethod: codeChallengeMethod,
+		AuthTime:            int64(authTime),
 	})
 	if err != nil {
 		slog.Error("cannot generate authorization code", "error", err.Error())

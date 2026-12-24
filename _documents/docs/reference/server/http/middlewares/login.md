@@ -238,7 +238,7 @@ The middleware serves its complete flow logic as a framework-agnostic, zero-depe
 | --- | --- |
 | `createLogin({base?})` | Create a client. The base path is derived from the SDK module URL; pass `base` (e.g. `"/login/"`) when bundling the SDK source yourself. |
 | `methods()` | Fetch the login method manifest (`GET {base}/auth/methods`, payload unwrapped). Do not hard-code provider names or URLs. |
-| `password(link, {username, password, rememberMe?, extra?})` | Password flow. Resolves when the session cookie is set. |
+| `password(link, {username, password, totp?, rememberMe?, extra?})` | Password flow. Resolves when the session cookie is set. When it rejects with `LoginError.mfaRequired`, ask for an authenticator or recovery code and call it again with `totp`. |
 | `passkey(link, {username?, rememberMe?})` | Two-request WebAuthn ceremony, including all base64url conversions. Omitting `username` starts the discoverable, username-less flow: the browser lists resident passkeys and the user picks an account. |
 | `code(link, {rememberMe?, target?, features?, signal?, onPopupClosed?})` | OAuth2 popup flow. Each call mints a flow id, sends it as `turna_flow`, and waits for the matching `auth_verify_<flow>` cookie, so a nested sign-in inside the popup can never complete this call. A message from the exact popup triggers the authoritative cookie check; polling the same cookie remains the COOP fallback. Rejects when the popup is blocked or `signal` aborts. `onPopupClosed` is a one-shot hint for showing a "window closed?" message while the flow keeps waiting. `features` defaults to a centered popup *window* — browsers ignore scripted focus on background tabs, so only closing a real popup window reliably brings the opener back to front; pass `features: ""` to open a tab instead. |
 | `signup(link, {email, password, name?, redirectUri?})` | Self-registration; returns `{message, verificationRequired}`. |
@@ -335,7 +335,7 @@ Content-Type: application/json
 {"username": "demo", "password": "secret", "remember_me": true}
 ```
 
-Success is `204 No Content` with the session cookie set. On failure, collapse the credential-mismatch details (`password not match`, `user not found`, `secret not match`, or a plain `401`) into one neutral "invalid username or password" message so the page never reveals which part was wrong.
+Success is `204 No Content` with the session cookie set. A `401` with `"error": "mfa_required"` means the account has a second factor: repeat the request with the same credentials and `"totp": "<authenticator or recovery code>"`. On other failures, collapse the credential-mismatch details (`password not match`, `user not found`, `secret not match`, or a plain `401`) into one neutral "invalid username or password" message so the page never reveals which part was wrong.
 
 #### Code
 
@@ -434,6 +434,38 @@ When a session provider sets `passkey: true` together with `auth_middleware` (in
 When a password provider is backed by an [`auth`](./auth) middleware whose `signup` runtime setting enables self-registration and/or password reset, the login page automatically shows "Create account" and "Forgot password?" links — no login configuration needed, and toggling the settings in the auth UI applies live. For a remote auth instance set `oauth2.signup_url` / `oauth2.password_reset_url` on the provider instead.
 
 The login middleware proxies these requests and injects the provider's client credentials, so the browser never sees the client secret. Mails carry a one-time code and, when the login page URL passes the OAuth client's `whitelist_urls`, a magic link back to the login page (`?flow=verify&code=...` / `?flow=reset&code=...`) that prefills the matching form.
+
+## Brute force protection
+
+The [`auth`](./auth#brute-force-protection) middleware slows down repeated wrong passwords per account. Put [`bad_behavior`](./bad_behavior) in front of `login` to also ban client IPs that keep failing, for example by trying one password on many accounts:
+
+```yaml
+server:
+  http:
+    middlewares:
+      login_guard:
+        bad_behavior:
+          status_codes: ["400", "401", "429"]
+          threshold: 10
+          window: 5m
+          ban_time: 15m
+          trusted_proxies:
+            - 10.0.0.0/8 # proxies in front of Turna
+
+    routers:
+      login:
+        path: /login/*
+        middlewares:
+          - login_guard # before login
+          - login
+```
+
+- Set `trusted_proxies` when Turna runs behind a proxy. Otherwise all users share the proxy's IP and are banned together.
+- Raise `threshold` when many users share one IP, such as an office. The request that asks for a second factor also answers `401` and is counted.
+- With several Turna instances add [`redis`](./bad_behavior#redis) to share the bans.
+- Do not reuse this guard for the `/oauth2/token` endpoint of `auth`: device flow clients get `400` while they wait for approval, and backend applications send the requests of all their users from one IP. The per-account limit already covers it.
+
+With an external provider only the guard applies; account limits are up to the provider.
 
 ## Logout
 

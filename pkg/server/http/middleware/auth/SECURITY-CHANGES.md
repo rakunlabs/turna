@@ -32,6 +32,15 @@
   `invalid_grant`. Clients that branched on `401` for a rejected refresh token
   must check `400` too.
 - **Authorization code replay** revokes the session issued for the code.
+- **Password change ends sessions.** Tokens signed in before the last password
+  change or reset are refused, including the session that made the change.
+  Passwords changed before this version was deployed carry no timestamp and end
+  nothing.
+
+- **Password attempts are throttled per account.** The fifth wrong password in
+  a row starts a 10 second wait that doubles up to 5 minutes; the password
+  grant and `/v1/me/password` then answer `429` with `Retry-After`. Counts live
+  in `auth_password_attempts` (migration `19_password_attempts.sql`).
 
 ## Audit log
 
@@ -59,7 +68,7 @@ streamed to a signed webhook. See the `audit` settings namespace.
 - Five invalid second-factor attempts lock verification for five minutes,
   shared across grants and replicas. During cooldown the API returns 429 and
   `Retry-After: 300`. Missing codes do not spend the attempt budget. This is
-  **not** a replacement for rate limiting password, email-send and other public
+  **not** a replacement for rate limiting email-send and other public
   authentication endpoints at the gateway.
 - Dynamically registered clients are limited to their registered `grant_types`.
   Existing dynamic clients without stored grant metadata get the old default

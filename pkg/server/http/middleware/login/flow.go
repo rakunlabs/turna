@@ -16,6 +16,9 @@ type TokenRequest struct {
 	Username   string `json:"username"`
 	Password   string `json:"password"`
 	RememberMe bool   `json:"remember_me"`
+	// TOTP is the authenticator or recovery code, sent after the auth
+	// middleware answered mfa_required.
+	TOTP string `json:"totp"`
 }
 
 const codeFlowSuccessPage = `<!doctype html>
@@ -191,9 +194,9 @@ func (m *Login) PasswordFlow(w http.ResponseWriter, r *http.Request) {
 	rememberMe := m.rememberMe(request.RememberMe)
 
 	if provider.AuthMiddleware != "" {
-		data, statusCode, err = m.IssuerPasswordToken(r, provider.AuthMiddleware, request.Username, request.Password, rememberMe, oauth2)
+		data, statusCode, err = m.IssuerPasswordToken(r, provider.AuthMiddleware, request.Username, request.Password, strings.TrimSpace(request.TOTP), rememberMe, oauth2)
 	} else {
-		data, statusCode, err = m.PasswordToken(r.Context(), request.Username, request.Password, rememberMe, oauth2)
+		data, statusCode, err = m.PasswordToken(r.Context(), request.Username, request.Password, strings.TrimSpace(request.TOTP), rememberMe, oauth2)
 	}
 
 	if err != nil {

@@ -109,11 +109,24 @@ func (m *Auth) MePasswordAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	attemptKey := passwordAttemptUserKey(user.ID)
+	wait, err := m.reservePasswordAttempt(r.Context(), attemptKey)
+	if err != nil {
+		httputil.HandleError(w, httputil.NewError("cannot check password attempts", err, http.StatusInternalServerError))
+		return
+	}
+	if wait > 0 {
+		httputil.HandleError(w, httputil.NewError(setPasswordWait(w, wait), nil, http.StatusTooManyRequests))
+		return
+	}
+
 	current, _ := user.Details["password"].(string)
 	if current == "" || compareBcryptBase64(current, req.CurrentPassword) != nil {
 		httputil.HandleError(w, httputil.NewError("current password not match", nil, http.StatusUnauthorized))
 		return
 	}
+
+	m.clearPasswordAttempts(r.Context(), attemptKey)
 
 	if err := m.store.UpdateUserPassword(userCtx(r), user.ID, req.NewPassword); err != nil {
 		httputil.HandleError(w, httputil.NewError("cannot update password", err, http.StatusInternalServerError))

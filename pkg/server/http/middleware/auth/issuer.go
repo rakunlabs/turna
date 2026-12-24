@@ -18,12 +18,14 @@ import (
 // compile-time checks for the in-process issuer planes the session
 // middleware can consume.
 var (
-	_ session.InfIssuer            = (*Auth)(nil)
-	_ session.InfIssuerAcceptor    = (*Auth)(nil)
-	_ session.InfPublicPaths       = (*Auth)(nil)
-	_ session.InfAccessChecker     = (*Auth)(nil)
-	_ session.InfPasskey           = (*Auth)(nil)
-	_ session.InfPasskeyEnrollment = (*Auth)(nil)
+	_ session.InfIssuer         = (*Auth)(nil)
+	_ session.InfIssuerAcceptor = (*Auth)(nil)
+
+	_ session.InfClaimsRevocationChecker = (*Auth)(nil)
+	_ session.InfPublicPaths             = (*Auth)(nil)
+	_ session.InfAccessChecker           = (*Auth)(nil)
+	_ session.InfPasskey                 = (*Auth)(nil)
+	_ session.InfPasskeyEnrollment       = (*Auth)(nil)
 )
 
 // Keyfunc returns the public key for access tokens signed by this middleware.
