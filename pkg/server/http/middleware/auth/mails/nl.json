@@ -1,0 +1,12 @@
+{
+  "hours": "{n} uur",
+  "minutes": "{n} min.",
+  "code_subject": "Je inlogcode",
+  "code_body": "Je eenmalige inlogcode is:\n\n{{.Code}}\n\nDe code is geldig gedurende {{.ExpiresText}}",
+  "magic_subject": "Je inloglink",
+  "magic_body": "Klik op de link om in te loggen:\n\n{{.MagicLink}}\n\nOf gebruik deze eenmalige code: {{.Code}}\n\nDe link is geldig gedurende {{.ExpiresText}}",
+  "verify_subject": "Bevestig je e-mailadres",
+  "verify_body": "{{if .MagicLink}}Klik op de link om je e-mailadres te bevestigen:\n\n{{.MagicLink}}\n\nOf gebruik deze bevestigingscode: {{.Code}}{{else}}Je bevestigingscode is:\n\n{{.Code}}{{end}}\n\nDe code is geldig gedurende {{.ExpiresText}}",
+  "reset_subject": "Herstel je wachtwoord",
+  "reset_body": "{{if .MagicLink}}Klik op de link om je wachtwoord te herstellen:\n\n{{.MagicLink}}\n\nOf gebruik deze herstelcode: {{.Code}}{{else}}Je herstelcode voor je wachtwoord is:\n\n{{.Code}}{{end}}\n\nDe code is geldig gedurende {{.ExpiresText}}"
+}

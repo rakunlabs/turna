@@ -22,7 +22,7 @@ func TestBuildEmailMessageTemplate(t *testing.T) {
 	}
 
 	// code mail: no redirect_uri, code templates, no magic link
-	code, err := buildEmailMessage(cfg, "user@example.com", "abc123", "ui", "", nil, nil)
+	code, err := buildEmailMessage(cfg, "user@example.com", "abc123", "ui", "", nil, nil, "")
 	if err != nil {
 		t.Fatalf("build code message: %v", err)
 	}
@@ -37,7 +37,7 @@ func TestBuildEmailMessageTemplate(t *testing.T) {
 	}
 
 	// magic-link mail: redirect_uri allowed, magic templates
-	magic, err := buildEmailMessage(cfg, "user@example.com", "abc123", "ui", "https://app.example.com/callback", nil, nil)
+	magic, err := buildEmailMessage(cfg, "user@example.com", "abc123", "ui", "https://app.example.com/callback", nil, nil, "")
 	if err != nil {
 		t.Fatalf("build magic message: %v", err)
 	}
@@ -58,7 +58,7 @@ func TestBuildEmailMessageMagicLinkDisabled(t *testing.T) {
 	disabled := false
 	cfg := EmailSettings{MagicLink: &disabled}
 
-	msg, err := buildEmailMessage(cfg, "user@example.com", "abc123", "ui", "https://app.example.com/callback", nil, nil)
+	msg, err := buildEmailMessage(cfg, "user@example.com", "abc123", "ui", "https://app.example.com/callback", nil, nil, "")
 	if err != nil {
 		t.Fatalf("build message: %v", err)
 	}

@@ -776,8 +776,22 @@ type EmailSettings struct {
 	// CodeLifetime of login codes. Default 15m.
 	CodeLifetime string       `json:"code_lifetime"`
 	SMTP         SMTPSettings `json:"smtp"`
+	// Language of the templates above, and of every mail (signup included)
+	// whose request has no known `lang`. Default "en".
+	Language string `json:"language,omitempty"`
+	// Translations of the templates by language tag.
+	Translations map[string]EmailTranslation `json:"translations,omitempty"`
 
 	codeLifetime time.Duration
+}
+
+// EmailTranslation has the templates of EmailSettings in another language;
+// empty ones use the built-in text of that language.
+type EmailTranslation struct {
+	Subject               string `json:"subject,omitempty"`
+	BodyTemplate          string `json:"body_template,omitempty"`
+	MagicLinkSubject      string `json:"magic_link_subject,omitempty"`
+	MagicLinkBodyTemplate string `json:"magic_link_body_template,omitempty"`
 }
 
 func (e EmailSettings) GetCodeLifetime() time.Duration {
@@ -820,8 +834,19 @@ type SignupSettings struct {
 	VerifyBodyTemplate string `json:"verify_body_template"`
 	ResetSubject       string `json:"reset_subject"`
 	ResetBodyTemplate  string `json:"reset_body_template"`
+	// Translations of the templates by language tag.
+	Translations map[string]SignupTranslation `json:"translations,omitempty"`
 
 	codeLifetime time.Duration
+}
+
+// SignupTranslation has the templates of SignupSettings in another language;
+// empty ones use the built-in text of that language.
+type SignupTranslation struct {
+	VerifySubject      string `json:"verify_subject,omitempty"`
+	VerifyBodyTemplate string `json:"verify_body_template,omitempty"`
+	ResetSubject       string `json:"reset_subject,omitempty"`
+	ResetBodyTemplate  string `json:"reset_body_template,omitempty"`
 }
 
 func (s SignupSettings) GetEmailVerification() bool {

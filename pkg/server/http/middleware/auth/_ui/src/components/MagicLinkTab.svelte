@@ -4,9 +4,11 @@
   import Entry from "./ui/Entry.svelte";
   import Switch from "./ui/Switch.svelte";
   import Seal from "./ui/Seal.svelte";
+  import LanguagePicker from "./ui/LanguagePicker.svelte";
 
   import type { AnyRecord } from "../lib/api";
   import { messageOf, session } from "../lib/state/session.svelte";
+  import { mailLanguages, mailPath, standardMail } from "../lib/mails";
   import {
     getSettingBool,
     getSettingString,
@@ -23,19 +25,12 @@
     data?: AnyRecord;
   };
 
-  const defaultMagicBodyTemplate = `Click the link to sign in:
-
-{{.MagicLink}}
-
-Or use this one-time code: {{.Code}}
-
-The link expires in {{.ExpiresIn}}.`;
-
   /** The code mail fields plus the link itself, which only this template gets. */
   const magicFields = [
     "{{.Email}}",
     "{{.Code}}",
     "{{.MagicLink}}",
+    "{{.ExpiresText}}",
     "{{.ExpiresIn}}",
     "{{.ClientID}}",
     "{{.RedirectURI}}",
@@ -43,6 +38,8 @@ The link expires in {{.ExpiresIn}}.`;
     "{{.UserAlias}}",
   ];
 
+  // empty edits the default templates
+  let mailLanguage = $state("");
   let previewEmail = $state("user@example.com");
   let previewCode = $state("123456");
   let previewClientID = $state("ui");
@@ -54,7 +51,7 @@ The link expires in {{.ExpiresIn}}.`;
   const magicLink = $derived(getSettingBool("email", ["magic_link"], true));
   const codeHeld = $derived(getSettingBool("email", ["disabled"]));
   const host = $derived(getSettingString("email", ["smtp", "host"]).trim());
-  const magicBodyTemplate = $derived(getSettingString("email", ["magic_link_body_template"]));
+  const magicBodyTemplate = $derived(getSettingString("email", mailPath(mailLanguage, "magic_link_body_template")));
 
   /**
    * A magic link needs two things to exist: a relay to carry it, and the toggle
@@ -103,6 +100,7 @@ The link expires in {{.ExpiresIn}}.`;
           code: previewCode.trim(),
           client_id: previewClientID.trim(),
           redirect_uri: previewRedirectURI.trim(),
+          lang: mailLanguage,
         }),
       });
 
@@ -167,13 +165,23 @@ The link expires in {{.ExpiresIn}}.`;
     title="Link mail"
     note="Leave the body empty to send the built-in text. Anything you write here is a Go text/template rendered per recipient."
   >
+    <div class="mb-7 max-w-[24rem]">
+      <LanguagePicker
+        label="Language"
+        languages={mailLanguages("email")}
+        empty="Default"
+        hint="A changed default mail is sent in every language that has no text of its own here."
+        bind:value={mailLanguage}
+      />
+    </div>
+
     <Entry
       label="Subject"
-      placeholder="Your login link"
+      placeholder={standardMail("magic_subject", mailLanguage)}
       disabled={!magicLink}
       bind:value={
-        () => getSettingString("email", ["magic_link_subject"]),
-        (v) => setSettingString("email", ["magic_link_subject"], v)
+        () => getSettingString("email", mailPath(mailLanguage, "magic_link_subject")),
+        (v) => setSettingString("email", mailPath(mailLanguage, "magic_link_subject"), v)
       }
     />
 
@@ -198,7 +206,7 @@ The link expires in {{.ExpiresIn}}.`;
         disabled={!magicLink}
         value={magicBodyTemplate}
         oninput={(e) =>
-          setSettingString("email", ["magic_link_body_template"], e.currentTarget.value)}
+          setSettingString("email", mailPath(mailLanguage, "magic_link_body_template"), e.currentTarget.value)}
       ></textarea>
 
       <div class="mt-3 flex flex-wrap gap-2">
@@ -207,7 +215,7 @@ The link expires in {{.ExpiresIn}}.`;
           class="act"
           disabled={session.busy || !magicLink}
           onclick={() =>
-            setSettingString("email", ["magic_link_body_template"], defaultMagicBodyTemplate)}
+            setSettingString("email", mailPath(mailLanguage, "magic_link_body_template"), standardMail("magic_body", mailLanguage))}
         >
           Load the standard text
         </button>
@@ -215,7 +223,7 @@ The link expires in {{.ExpiresIn}}.`;
           type="button"
           class="act"
           disabled={session.busy || !magicLink}
-          onclick={() => setSettingString("email", ["magic_link_body_template"], "")}
+          onclick={() => setSettingString("email", mailPath(mailLanguage, "magic_link_body_template"), "")}
         >
           Clear to built-in
         </button>

@@ -33,10 +33,11 @@
   import LdapGroupsPanel from "./components/LdapGroupsPanel.svelte";
 
   import { navGroups } from "./lib/navigation";
-  import type { Tab } from "./lib/navigation";
+  import type { NavGroup, Tab } from "./lib/navigation";
   import { docket, messageOf, session } from "./lib/state/session.svelte";
   import { registry } from "./lib/state/registry.svelte";
   import { editor } from "./lib/state/editor.svelte";
+  import { i18n, t } from "./lib/state/i18n.svelte";
   import { route } from "./lib/state/route.svelte";
   import { theme } from "./lib/state/theme.svelte";
   import { settings } from "./lib/state/settings.svelte";
@@ -55,10 +56,24 @@
     if (session.capabilities) issuedSecrets.bindPrincipal(session.capabilities.x_user ?? "");
   });
 
+  $effect(() => {
+    document.documentElement.lang = i18n.language;
+  });
+
+  const selfServiceGroup = $derived<NavGroup>({
+    label: t("nav_self_service"),
+    translated: true,
+    items: [
+      { id: "account", label: t("nav_account") },
+      { id: "device", label: t("nav_device") },
+    ],
+  });
+
   // Self-service visitors never learn the admin plane exists; capability
   // decides what is in the index, not what is disabled inside it.
   const visibleGroups = $derived(
     navGroups
+      .map((group) => (group.label === "Self service" ? selfServiceGroup : group))
       .map((group) => ({
         ...group,
         items: group.items.filter((item) => session.isAdmin || route.isSelfService(item.id)),
@@ -93,6 +108,7 @@
 
     try {
       await session.loadCapabilities();
+      await i18n.use(session.capabilities?.locale ?? "");
     } catch (err) {
       docket.reject(messageOf(err));
       session.loading = false;
@@ -198,7 +214,7 @@
         <button
           type="button"
           class="absolute inset-0 bg-ink/45"
-          aria-label="Close index"
+          aria-label={t("menu_close")}
           onclick={() => (menuOpen = false)}
         ></button>
         <div data-theme="dark" class="absolute inset-y-0 left-0 w-[17rem] max-w-[85vw] border-r border-rule shadow-2xl">
@@ -210,7 +226,7 @@
     <main class="min-h-0 min-w-0 overflow-y-auto overscroll-contain bg-ground">
       {#if session.loading}
         <div class="grid min-h-[60vh] place-items-center px-6">
-          <p class="stamp">Reading the register…</p>
+          <p class="stamp">{t("reading")}</p>
         </div>
       {:else}
         {#if session.capabilities?.anonymous_admin}
@@ -259,12 +275,12 @@
 
         {#if issuedSecrets.pending}
           <div class="border-b border-rule px-5 py-3 text-[13px] text-ink sm:px-8 lg:px-10" role="status">
-            Credentials are waiting to be stored. They stay available while you change pages, but closing or reloading this tab loses them.
+            {t("credentials_pending")}
             {#if issuedSecrets.adminKey && session.isAdmin}
               <button type="button" class="act act-quiet ml-2" onclick={() => selectTab("api-keys")}>Return to issued API key</button>
             {/if}
             {#if issuedSecrets.ownKey || issuedSecrets.recoveryCodes.length || issuedSecrets.totpSecret}
-              <button type="button" class="act act-quiet ml-2" onclick={() => selectTab("account")}>Return to account credentials</button>
+              <button type="button" class="act act-quiet ml-2" onclick={() => selectTab("account")}>{t("credentials_return")}</button>
             {/if}
           </div>
         {/if}

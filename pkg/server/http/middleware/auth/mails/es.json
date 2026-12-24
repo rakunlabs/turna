@@ -1,0 +1,12 @@
+{
+  "hours": "{n} h",
+  "minutes": "{n} min",
+  "code_subject": "Tu código de inicio de sesión",
+  "code_body": "Tu código de un solo uso para iniciar sesión es:\n\n{{.Code}}\n\nEl código caduca en {{.ExpiresText}}.",
+  "magic_subject": "Tu enlace de inicio de sesión",
+  "magic_body": "Haz clic en el enlace para iniciar sesión:\n\n{{.MagicLink}}\n\nO usa este código de un solo uso: {{.Code}}\n\nEl enlace caduca en {{.ExpiresText}}.",
+  "verify_subject": "Verifica tu correo electrónico",
+  "verify_body": "{{if .MagicLink}}Haz clic en el enlace para verificar tu correo electrónico:\n\n{{.MagicLink}}\n\nO usa este código de verificación: {{.Code}}{{else}}Tu código de verificación es:\n\n{{.Code}}{{end}}\n\nEl código caduca en {{.ExpiresText}}.",
+  "reset_subject": "Restablece tu contraseña",
+  "reset_body": "{{if .MagicLink}}Haz clic en el enlace para restablecer tu contraseña:\n\n{{.MagicLink}}\n\nO usa este código de restablecimiento: {{.Code}}{{else}}Tu código para restablecer la contraseña es:\n\n{{.Code}}{{end}}\n\nEl código caduca en {{.ExpiresText}}."
+}

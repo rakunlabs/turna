@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
+  import { t } from "../../lib/state/i18n.svelte";
 
   /**
    * The console's signature control, for the acts that cannot be taken back:
@@ -64,13 +65,13 @@
 
   <div class="flex flex-wrap items-center gap-3 px-4 py-3">
     {#if !armed}
-      <button type="button" class="act act-seal" {disabled} onclick={arm}>Break seal</button>
-      <span class="stamp">Sealed — this action is inert</span>
+      <button type="button" class="act act-seal" {disabled} onclick={arm}>{t("seal_break")}</button>
+      <span class="stamp">{t("seal_closed")}</span>
     {:else}
       <button type="button" class="act act-seal" {disabled} onclick={confirm}>{action}</button>
-      <button type="button" class="act act-quiet" onclick={reseal}>Re-seal</button>
+      <button type="button" class="act act-quiet" onclick={reseal}>{t("seal_close")}</button>
       <span class="stamp text-seal" role="status" aria-live="polite">
-        Seal broken — re-seals in {remaining}s
+        {t("seal_broken", { n: remaining })}
       </span>
     {/if}
   </div>

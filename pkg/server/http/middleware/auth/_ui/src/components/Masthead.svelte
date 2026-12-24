@@ -1,5 +1,6 @@
 <script lang="ts">
   import { session } from "../lib/state/session.svelte";
+  import { t } from "../lib/state/i18n.svelte";
   import { theme, type ThemeMode } from "../lib/state/theme.svelte";
 
   let {
@@ -8,11 +9,11 @@
     menuOpen = false,
   }: { onrefresh: () => void; onmenu: () => void; menuOpen?: boolean } = $props();
 
-  const modes: { id: ThemeMode; label: string }[] = [
-    { id: "system", label: "Auto" },
-    { id: "light", label: "Light" },
-    { id: "dark", label: "Dark" },
-  ];
+  const modes = $derived<{ id: ThemeMode; label: string }[]>([
+    { id: "system", label: t("theme_system") },
+    { id: "light", label: t("theme_light") },
+    { id: "dark", label: t("theme_dark") },
+  ]);
 </script>
 
 <!-- The console chrome stays in vault colours whichever theme the pages use. -->
@@ -24,7 +25,7 @@
     type="button"
     class="act act-quiet -ml-1 shrink-0 self-center lg:hidden"
     aria-expanded={menuOpen}
-    aria-label={menuOpen ? "Close index" : "Open index"}
+    aria-label={menuOpen ? t("menu_close") : t("menu_open")}
     onclick={onmenu}
   >
     <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none">
@@ -48,7 +49,7 @@
 
   <div class="ml-auto flex shrink-0 items-center gap-2 self-center sm:gap-5">
     <!-- Both themes ship, so the control is reachable at every width. -->
-    <div class="flex items-stretch border border-rule" role="group" aria-label="Theme">
+    <div class="flex items-stretch border border-rule" role="group" aria-label={t("theme")}>
       {#each modes as mode, index (mode.id)}
         <button
           type="button"
@@ -68,7 +69,7 @@
       class="act shrink-0"
       disabled={session.busy}
       onclick={onrefresh}
-      aria-label="Re-read from the database"
+      aria-label={t("reread")}
     >
       <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" fill="none" class="sm:hidden">
         <path
@@ -79,7 +80,7 @@
           stroke-linejoin="round"
         />
       </svg>
-      <span class="hidden sm:inline">{session.busy ? "Reading…" : "Re-read"}</span>
+      <span class="hidden sm:inline">{session.busy ? t("reading") : t("reread")}</span>
     </button>
   </div>
 </header>

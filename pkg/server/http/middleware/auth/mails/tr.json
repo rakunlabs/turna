@@ -1,0 +1,12 @@
+{
+  "hours": "{n} saat",
+  "minutes": "{n} dakika",
+  "code_subject": "Giriş kodunuz",
+  "code_body": "Tek kullanımlık giriş kodunuz:\n\n{{.Code}}\n\nKodun geçerlilik süresi: {{.ExpiresText}}.",
+  "magic_subject": "Giriş bağlantınız",
+  "magic_body": "Giriş yapmak için bağlantıya tıklayın:\n\n{{.MagicLink}}\n\nVeya şu tek kullanımlık kodu kullanın: {{.Code}}\n\nBağlantının geçerlilik süresi: {{.ExpiresText}}.",
+  "verify_subject": "E-postanızı doğrulayın",
+  "verify_body": "{{if .MagicLink}}E-postanızı doğrulamak için bağlantıya tıklayın:\n\n{{.MagicLink}}\n\nVeya şu doğrulama kodunu kullanın: {{.Code}}{{else}}Doğrulama kodunuz:\n\n{{.Code}}{{end}}\n\nKodun geçerlilik süresi: {{.ExpiresText}}.",
+  "reset_subject": "Parolanızı sıfırlayın",
+  "reset_body": "{{if .MagicLink}}Parolanızı sıfırlamak için bağlantıya tıklayın:\n\n{{.MagicLink}}\n\nVeya şu sıfırlama kodunu kullanın: {{.Code}}{{else}}Parola sıfırlama kodunuz:\n\n{{.Code}}{{end}}\n\nKodun geçerlilik süresi: {{.ExpiresText}}."
+}

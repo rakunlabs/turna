@@ -7,6 +7,8 @@
   import CodeStorePinned from "../CodeStorePinned.svelte";
   import ConfigPinned from "../ui/ConfigPinned.svelte";
   import HeldEntry from "../ui/HeldEntry.svelte";
+  import LanguagePicker from "../ui/LanguagePicker.svelte";
+  import { mailLanguages } from "../../lib/mails";
   import { session } from "../../lib/state/session.svelte";
   import { splitValues, validLDAPDuration } from "../../lib/records";
   import { editor } from "../../lib/state/editor.svelte";
@@ -917,6 +919,16 @@
         set: (value) => editor.setNestedString("details", "uid", value),
         placeholder: "user",
       })}
+      <LanguagePicker
+        label="Language"
+        languages={mailLanguages("email")}
+        empty="Not set"
+        hint="For the mails to this person, also released as the locale claim. Not set follows the sign-in page."
+        bind:value={
+          () => editor.getNestedString("details", "locale"),
+          (value) => editor.setPathValue(["details", "locale"], value || undefined)
+        }
+      />
       {@render toggle({
         label: "Local user",
         on: localUser,

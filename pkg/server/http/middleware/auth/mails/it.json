@@ -1,0 +1,12 @@
+{
+  "hours": "{n} h",
+  "minutes": "{n} min",
+  "code_subject": "Il tuo codice di accesso",
+  "code_body": "Il tuo codice di accesso monouso è:\n\n{{.Code}}\n\nIl codice scade tra {{.ExpiresText}}.",
+  "magic_subject": "Il tuo link di accesso",
+  "magic_body": "Fai clic sul link per accedere:\n\n{{.MagicLink}}\n\nOppure usa questo codice monouso: {{.Code}}\n\nIl link scade tra {{.ExpiresText}}.",
+  "verify_subject": "Verifica la tua email",
+  "verify_body": "{{if .MagicLink}}Fai clic sul link per verificare la tua email:\n\n{{.MagicLink}}\n\nOppure usa questo codice di verifica: {{.Code}}{{else}}Il tuo codice di verifica è:\n\n{{.Code}}{{end}}\n\nIl codice scade tra {{.ExpiresText}}.",
+  "reset_subject": "Reimposta la tua password",
+  "reset_body": "{{if .MagicLink}}Fai clic sul link per reimpostare la password:\n\n{{.MagicLink}}\n\nOppure usa questo codice di reimpostazione: {{.Code}}{{else}}Il tuo codice per reimpostare la password è:\n\n{{.Code}}{{end}}\n\nIl codice scade tra {{.ExpiresText}}."
+}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/state/i18n.svelte";
   import { hrefOf, plainClick, type NavGroup, type Tab } from "../lib/navigation";
 
   /**
@@ -70,21 +71,21 @@
   aria-label="Console index"
 >
   <div class="shrink-0 border-b border-rule px-3 py-3">
-    <label class="stamp block" for={searchID}>Find</label>
+    <label class="stamp block" for={searchID}>{t("find")}</label>
     <input
       id={searchID}
       bind:this={searchEl}
       bind:value={search}
       class="entry mt-1"
       type="search"
-      placeholder="Press / to search"
+      placeholder={t("find_placeholder")}
       autocomplete="off"
     />
   </div>
 
   <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-6 pt-2">
     {#each shown as group (group.label)}
-      <div class="mb-1">
+      <div class="mb-1" lang={group.translated ? undefined : "en"}>
         <button
           type="button"
           class="flex w-full items-center gap-2 px-2 pb-1 pt-3 text-left"
@@ -138,7 +139,7 @@
 
     {#if shown.length === 0}
       <p class="px-2 py-6 text-[13px] leading-[1.5] text-muted">
-        Nothing in the index matches “{search}”.
+        {t("find_none", { value: search })}
       </p>
     {/if}
   </div>

@@ -1,0 +1,12 @@
+{
+  "hours": "{n} godz.",
+  "minutes": "{n} min",
+  "code_subject": "Twój kod logowania",
+  "code_body": "Twój jednorazowy kod logowania:\n\n{{.Code}}\n\nKod jest ważny przez {{.ExpiresText}}",
+  "magic_subject": "Twój link do logowania",
+  "magic_body": "Kliknij link, aby się zalogować:\n\n{{.MagicLink}}\n\nLub użyj tego jednorazowego kodu: {{.Code}}\n\nLink jest ważny przez {{.ExpiresText}}",
+  "verify_subject": "Potwierdź swój adres e-mail",
+  "verify_body": "{{if .MagicLink}}Kliknij link, aby potwierdzić swój adres e-mail:\n\n{{.MagicLink}}\n\nLub użyj tego kodu weryfikacyjnego: {{.Code}}{{else}}Twój kod weryfikacyjny:\n\n{{.Code}}{{end}}\n\nKod jest ważny przez {{.ExpiresText}}",
+  "reset_subject": "Zresetuj hasło",
+  "reset_body": "{{if .MagicLink}}Kliknij link, aby zresetować hasło:\n\n{{.MagicLink}}\n\nLub użyj tego kodu resetowania: {{.Code}}{{else}}Twój kod resetowania hasła:\n\n{{.Code}}{{end}}\n\nKod jest ważny przez {{.ExpiresText}}"
+}

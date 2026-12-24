@@ -217,8 +217,8 @@ Everything else is a settings namespace under `/auth/v1/settings/{namespace}` an
 | `device` | `disabled`, `code_lifetime`, `interval`, `verification_uri` | RFC 8628 device flow. Defaults: codes live `10m`, minimum poll interval `5` seconds, verification URI `<prefix>/ui/device`. |
 | `token_exchange` | `disabled` | RFC 8693 token exchange grant. |
 | `totp` | `disabled`, `issuer`, `skew` | TOTP second factor. `issuer` is shown in authenticator apps (default `Turna Auth`), `skew` is the allowed period drift (default `1` = ±30s). Confirming TOTP also issues 8 single-use recovery codes. |
-| `email` | `disabled`, `magic_link`, `from`, `subject`, `body_template`, `magic_link_subject`, `magic_link_body_template`, `code_lifetime`, `smtp.{host,port,username,password,no_auth,starttls,tls,insecure_skip_verify}` | Passwordless email login with two independent mails: the one-time code (`disabled`, `subject`, `body_template`) and the magic link (`magic_link` default true, `magic_link_subject`, `magic_link_body_template`). All templates are Go `text/template` strings; empty uses built-in defaults. Set `smtp.no_auth=true` for trusted relays that need no authentication. Codes live `15m` by default. The relay is also used by `signup`. Login is effectively off until `smtp.host` is set. |
-| `signup` | `enabled`, `email_verification`, `password_reset`, `default_role_ids`, `code_lifetime`, `verify_subject`, `verify_body_template`, `reset_subject`, `reset_body_template` | Self-registration and forgot-password flows (UI: *Signup*). Off by default. `email_verification` defaults to `true`; verification/reset mails use the `email` SMTP relay. Codes live `1h` by default. Templates are Go `text/template` strings validated on save. |
+| `email` | `disabled`, `magic_link`, `from`, `subject`, `body_template`, `magic_link_subject`, `magic_link_body_template`, `code_lifetime`, `language`, `translations`, `smtp.{host,port,username,password,no_auth,starttls,tls,insecure_skip_verify}` | Passwordless email login with two independent mails: the one-time code (`disabled`, `subject`, `body_template`) and the magic link (`magic_link` default true, `magic_link_subject`, `magic_link_body_template`). All templates are Go `text/template` strings; empty uses built-in defaults. Set `smtp.no_auth=true` for trusted relays that need no authentication. Codes live `15m` by default. The relay is also used by `signup`. Login is effectively off until `smtp.host` is set. |
+| `signup` | `enabled`, `email_verification`, `password_reset`, `default_role_ids`, `code_lifetime`, `verify_subject`, `verify_body_template`, `reset_subject`, `reset_body_template`, `translations` | Self-registration and forgot-password flows (UI: *Signup*). Off by default. `email_verification` defaults to `true`; verification/reset mails use the `email` SMTP relay. Codes live `1h` by default. Templates are Go `text/template` strings validated on save. |
 | `mtls` | `enabled`, `cert_header`, `cert_verify_header`, `cert_verify_value`, `trusted_proxy_cidrs` | Certificate based client authentication (RFC 8705 style). Native mode requires listener `client_ca_files`. Proxy mode requires certificate and verification-result headers plus an immediate-peer allowlist. Off by default. |
 | `saml` | `certificate`, `private_key` | SAML SP signing key pair; auto-generated (self-signed, 10 years) on first SAML use. |
 | `scim` | `enabled`, `bearer_token`, `delete_disables` | [SCIM 2.0](#scim-2-0) user and group provisioning. |
@@ -533,6 +533,7 @@ Mapped roles land in `sync_role_ids` and are managed by the provider on every lo
 | --- | --- | --- |
 | `GET` | `/auth/v1/me` | Own profile: sanitized details, role/permission names, `local` flag, TOTP/passkey/api-key overview. |
 | `POST` | `/auth/v1/me/password` | Change own password (`current_password` + `new_password`, min 8 chars). Local users only; verified against the stored bcrypt hash. |
+| `POST` | `/auth/v1/me/locale` | Set the language of the account (`{"locale": "tr"}`), empty removes it. |
 | `GET` | `/auth/info` | Lighter identity info (details, roles, permissions) — predates `/v1/me`. |
 
 Together with the other X-User plane routes (`/v1/passkey/*`, `/v1/totp*`, `/v1/device`), this gives users self-service over interactive credentials. Recovery codes: `POST /auth/v1/totp/recovery` regenerates the set (old codes become invalid). API keys are managed from the admin *System -> API Keys* page by default; turning on the `api_key.self_service` setting additionally gives every signed-in user a "Personal access keys" panel on the account page (backed by the owner-scoped `/v1/api-keys` routes).
@@ -587,7 +588,35 @@ The one-time code and the magic link are two independent mails:
 - **One-time code:** controlled by `disabled` with its own `subject` / `body_template`. Sent whenever email login is enabled.
 - **Magic link:** controlled by `magic_link` (default `true`) with its own `magic_link_subject` / `magic_link_body_template`. Only produced when the request carries a `redirect_uri` allowed by the client's `whitelist_urls`; the link is `redirect_uri?code=...`. Turn `magic_link` off to send the code only — useful when the same SMTP relay is shared with the `signup` flows and you don't want login magic links.
 
-All subject/body values are Go `text/template`. Available fields: `.Email`, `.Name`, `.Code`, `.MagicLink`, `.ExpiresIn`, `.ClientID`, `.RedirectURI`, `.UserID`, `.UserAlias`. `POST /auth/v1/email/preview` renders an unsaved settings payload (with or without `redirect_uri`) so the UI can preview and validate either mail before saving.
+All subject/body values are Go `text/template`. Available fields: `.Email`, `.Name`, `.Code`, `.MagicLink`, `.ExpiresText` (`15 min`, in the language of the mail), `.ExpiresIn` (`15m0s`), `.Lang`, `.ClientID`, `.RedirectURI`, `.UserID`, `.UserAlias`. `POST /auth/v1/email/preview` renders an unsaved settings payload (with or without `redirect_uri`) so the UI can preview and validate either mail before saving.
+
+### Mail language
+
+The built-in mails exist in the [14 languages of the login page](/examples/login_ui#languages). The first language with a text is used:
+
+1. `locale` in the details of the user, the language of the account
+2. `lang` of the request (`/oauth2/email`, `/oauth2/signup`, `/oauth2/password-reset`), such as `tr` or `pt-BR`. The embedded login page sends its own language
+3. `language` of the `email` settings, also for the signup mails
+4. English
+
+The account comes before the request because anyone can request a mail for an address. A signup stores its `lang` as the `locale` of the new user. Users change it on the account page or with `POST /auth/v1/me/locale` and `{"locale": "tr"}`; an empty value removes it. The account and device login pages of the UI use the same language, then the one chosen on the login page, then the browser; the administration pages are in English. Administrators set it as *Language* on the user form. It is released as the OIDC `locale` claim when `oidc_standard_claims` is on and the `profile` scope is granted.
+
+Your own templates in `subject`, `body_template` and the other fields are written in `language`. They are sent in **every** language that has no `translations` entry, so a customized mail is never replaced by a built-in text:
+
+```json
+{
+  "language": "en",
+  "subject": "Your Acme code",
+  "translations": {
+    "tr": {
+      "subject": "Acme kodunuz",
+      "body_template": "Kodunuz: {{.Code}}\n\nGeçerlilik süresi: {{.ExpiresText}}"
+    }
+  }
+}
+```
+
+The keys of an entry are the ones of the namespace: `subject`, `body_template`, `magic_link_subject` and `magic_link_body_template` in `email`; `verify_subject`, `verify_body_template`, `reset_subject` and `reset_body_template` in `signup`. An empty field uses the built-in text of that language. An entry can also add a language that is not built in. The *Email*, *Magic link* and *Signup* pages of the UI edit and preview each language.
 
 ### Signup and password reset
 

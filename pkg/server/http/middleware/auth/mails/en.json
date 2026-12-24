@@ -1,0 +1,12 @@
+{
+  "hours": "{n} h",
+  "minutes": "{n} min",
+  "code_subject": "Your login code",
+  "code_body": "Your one-time login code is:\n\n{{.Code}}\n\nThe code expires in {{.ExpiresText}}.",
+  "magic_subject": "Your login link",
+  "magic_body": "Click the link to sign in:\n\n{{.MagicLink}}\n\nOr use this one-time code: {{.Code}}\n\nThe link expires in {{.ExpiresText}}.",
+  "verify_subject": "Verify your email",
+  "verify_body": "{{if .MagicLink}}Click the link to verify your email:\n\n{{.MagicLink}}\n\nOr use this verification code: {{.Code}}{{else}}Your verification code is:\n\n{{.Code}}{{end}}\n\nThe code expires in {{.ExpiresText}}.",
+  "reset_subject": "Reset your password",
+  "reset_body": "{{if .MagicLink}}Click the link to reset your password:\n\n{{.MagicLink}}\n\nOr use this reset code: {{.Code}}{{else}}Your password reset code is:\n\n{{.Code}}{{end}}\n\nThe code expires in {{.ExpiresText}}."
+}

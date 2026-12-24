@@ -143,3 +143,49 @@ func (m *Auth) MePasswordAPI(w http.ResponseWriter, r *http.Request) {
 		Payload: map[string]any{"message": "password updated"},
 	})
 }
+
+type MeLocaleRequest struct {
+	// Locale is a language tag like "tr" or "pt-BR"; empty removes it.
+	Locale string `json:"locale"`
+}
+
+// MeLocaleAPI sets the preferred language of the authenticated user, used
+// for mails and the OIDC locale claim.
+func (m *Auth) MeLocaleAPI(w http.ResponseWriter, r *http.Request) {
+	user := m.xUser(w, r)
+	if user == nil {
+		return
+	}
+
+	var req MeLocaleRequest
+	if err := httputil.Decode(r, &req); err != nil {
+		httputil.HandleError(w, httputil.NewError("cannot decode request", err, http.StatusBadRequest))
+		return
+	}
+
+	// nil removes the detail
+	patch := map[string]any{localeKey: nil}
+	if req.Locale != "" {
+		locale := canonicalLocale(req.Locale)
+		if locale == "" {
+			httputil.HandleError(w, httputil.NewError("locale must be a language tag like en or pt-BR", nil, http.StatusBadRequest))
+			return
+		}
+
+		patch[localeKey] = locale
+	}
+
+	if err := m.store.PatchUser(userCtx(r), user.ID, data.UserPatch{DetailsPatch: patch}); err != nil {
+		httputil.HandleError(w, httputil.NewError("cannot update locale", err, http.StatusInternalServerError))
+		return
+	}
+
+	if err := m.cache.Reload(r.Context()); err != nil {
+		httputil.HandleError(w, httputil.NewError("locale updated but reload failed", err, http.StatusInternalServerError))
+		return
+	}
+
+	httputil.JSON(w, http.StatusOK, Response[map[string]any]{
+		Payload: map[string]any{"locale": patch[localeKey]},
+	})
+}

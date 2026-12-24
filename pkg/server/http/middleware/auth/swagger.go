@@ -355,6 +355,15 @@ func swaggerMe() {}
 // @Router /v1/me/password [post]
 func swaggerMePassword() {}
 
+// @Summary Set current account language
+// @Tags self-service
+// @Security XUserAuth
+// @Param request body MeLocaleRequest true "Language tag, empty removes it"
+// @Success 200 {object} Response[swaggerObject]
+// @Failure 400,401,500 {object} httputil.Error
+// @Router /v1/me/locale [post]
+func swaggerMeLocale() {}
+
 // @Summary Get TOTP status
 // @Tags totp
 // @Security XUserAuth

@@ -23,8 +23,8 @@
 
 <section class={first ? "" : "mt-12"}>
   <div class="flex items-baseline gap-4 border-b border-rule pb-1.5">
-    <h2 class="stamp stamp-ink shrink-0">{title}</h2>
-    <span class="min-w-0 flex-1"></span>
+    <h2 class="stamp stamp-ink min-w-0">{title}</h2>
+    <span class="flex-1"></span>
     {#if aside}
       <div class="flex shrink-0 items-center gap-3">{@render aside()}</div>
     {/if}

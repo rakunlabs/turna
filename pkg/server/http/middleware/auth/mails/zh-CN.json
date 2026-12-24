@@ -1,0 +1,12 @@
+{
+  "hours": "{n} 小时",
+  "minutes": "{n} 分钟",
+  "code_subject": "您的登录验证码",
+  "code_body": "您的一次性登录验证码是：\n\n{{.Code}}\n\n验证码有效期为 {{.ExpiresText}}。",
+  "magic_subject": "您的登录链接",
+  "magic_body": "点击链接即可登录：\n\n{{.MagicLink}}\n\n或使用此一次性验证码：{{.Code}}\n\n链接有效期为 {{.ExpiresText}}。",
+  "verify_subject": "验证您的电子邮箱",
+  "verify_body": "{{if .MagicLink}}点击链接验证您的电子邮箱：\n\n{{.MagicLink}}\n\n或使用此验证码：{{.Code}}{{else}}您的验证码是：\n\n{{.Code}}{{end}}\n\n验证码有效期为 {{.ExpiresText}}。",
+  "reset_subject": "重置您的密码",
+  "reset_body": "{{if .MagicLink}}点击链接重置您的密码：\n\n{{.MagicLink}}\n\n或使用此重置验证码：{{.Code}}{{else}}您的密码重置验证码是：\n\n{{.Code}}{{end}}\n\n验证码有效期为 {{.ExpiresText}}。"
+}

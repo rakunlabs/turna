@@ -18,7 +18,9 @@ type CapabilitiesResponse struct {
 	AdminPermissionConfigured bool   `json:"admin_permission_configured"`
 	AllowMissingXUser         bool   `json:"allow_missing_x_user"`
 	XUser                     string `json:"x_user,omitempty"`
-	AuthorizationError        string `json:"authorization_error,omitempty"`
+	// Locale is the language the user chose for the self-service pages.
+	Locale             string `json:"locale,omitempty"`
+	AuthorizationError string `json:"authorization_error,omitempty"`
 }
 
 func (m *Auth) capabilitiesForRequest(r *http.Request) CapabilitiesResponse {
@@ -181,5 +183,13 @@ func (m *Auth) adminOnlyHandler(next http.Handler) http.Handler {
 }
 
 func (m *Auth) CapabilitiesAPI(w http.ResponseWriter, r *http.Request) {
-	httputil.JSON(w, http.StatusOK, Response[CapabilitiesResponse]{Payload: m.capabilitiesForRequest(r)})
+	caps := m.capabilitiesForRequest(r)
+
+	if principal := requestPrincipal(r); principal != "" {
+		if user, err := m.userForPrincipal(r.Context(), principal, data.GetUserRequest{}); err == nil {
+			caps.Locale, _ = user.Details[localeKey].(string)
+		}
+	}
+
+	httputil.JSON(w, http.StatusOK, Response[CapabilitiesResponse]{Payload: caps})
 }

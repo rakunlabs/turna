@@ -1,0 +1,12 @@
+{
+  "hours": "{n} h",
+  "minutes": "{n} min",
+  "code_subject": "Seu código de login",
+  "code_body": "Seu código de login de uso único é:\n\n{{.Code}}\n\nO código expira em {{.ExpiresText}}.",
+  "magic_subject": "Seu link de login",
+  "magic_body": "Clique no link para entrar:\n\n{{.MagicLink}}\n\nOu use este código de uso único: {{.Code}}\n\nO link expira em {{.ExpiresText}}.",
+  "verify_subject": "Verifique seu e-mail",
+  "verify_body": "{{if .MagicLink}}Clique no link para verificar seu e-mail:\n\n{{.MagicLink}}\n\nOu use este código de verificação: {{.Code}}{{else}}Seu código de verificação é:\n\n{{.Code}}{{end}}\n\nO código expira em {{.ExpiresText}}.",
+  "reset_subject": "Redefina sua senha",
+  "reset_body": "{{if .MagicLink}}Clique no link para redefinir sua senha:\n\n{{.MagicLink}}\n\nOu use este código de redefinição: {{.Code}}{{else}}Seu código de redefinição de senha é:\n\n{{.Code}}{{end}}\n\nO código expira em {{.ExpiresText}}."
+}

@@ -453,6 +453,7 @@ func (m *Auth) MuxSet(prefix string) *ada.Mux {
 	// self-service account (X-User plane)
 	mux.GET(prefix+"/v1/me", m.MeAPI)
 	mux.POST(prefix+"/v1/me/password", m.interactiveOnly(m.MePasswordAPI))
+	mux.POST(prefix+"/v1/me/locale", m.interactiveOnly(m.MeLocaleAPI))
 	mux.POST(prefix+"/v1/me/check", m.CheckUserAPI)
 
 	// device flow approval (X-User plane)

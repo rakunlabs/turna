@@ -3549,6 +3549,56 @@ const docTemplate = `{
                 ]
             }
         },
+        "/v1/me/locale": {
+            "post": {
+                "tags": [
+                    "self-service"
+                ],
+                "summary": "Set current account language",
+                "parameters": [
+                    {
+                        "description": "Language tag, empty removes it",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/auth.MeLocaleRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/auth.Response-auth_swaggerObject"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/httputil.Error"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "XUserAuth": []
+                    }
+                ]
+            }
+        },
         "/v1/me/password": {
             "post": {
                 "tags": [
@@ -7103,6 +7153,15 @@ const docTemplate = `{
                 }
             }
         },
+        "auth.MeLocaleRequest": {
+            "type": "object",
+            "properties": {
+                "locale": {
+                    "description": "Locale is a language tag like \"tr\" or \"pt-BR\"; empty removes it.",
+                    "type": "string"
+                }
+            }
+        },
         "auth.Meta": {
             "type": "object",
             "properties": {
@@ -8067,6 +8126,10 @@ const docTemplate = `{
                 "local": {
                     "type": "boolean"
                 },
+                "password_changed_at": {
+                    "description": "PasswordChangedAt (unix seconds) ends every session signed in before it.\nManaged by the store; values sent by clients are ignored.",
+                    "type": "integer"
+                },
                 "permission_ids": {
                     "type": "array",
                     "items": {
@@ -8168,6 +8231,10 @@ const docTemplate = `{
                 "local": {
                     "type": "boolean"
                 },
+                "password_changed_at": {
+                    "description": "PasswordChangedAt (unix seconds) ends every session signed in before it.\nManaged by the store; values sent by clients are ignored.",
+                    "type": "integer"
+                },
                 "permission_ids": {
                     "type": "array",
                     "items": {
@@ -8243,6 +8310,10 @@ const docTemplate = `{
                 },
                 "local": {
                     "type": "boolean"
+                },
+                "password_changed_at": {
+                    "description": "PasswordChangedAt (unix seconds) ends every session signed in before it.\nManaged by the store; values sent by clients are ignored.",
+                    "type": "integer"
                 },
                 "permission_ids": {
                     "type": "array",

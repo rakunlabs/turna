@@ -25,6 +25,7 @@ type signupFlow struct {
 	Name         string `json:"name"`
 	PasswordHash string `json:"password_hash"`
 	ClientID     string `json:"client_id"`
+	Locale       string `json:"locale,omitempty"`
 }
 
 // resetFlow is the pending password reset stored in auth_flow_codes.
@@ -33,13 +34,6 @@ type resetFlow struct {
 	Email    string `json:"email"`
 	ClientID string `json:"client_id"`
 }
-
-const (
-	defaultSignupVerifySubject  = "Verify your email"
-	defaultSignupVerifyBody     = "{{if .MagicLink}}Click the link to verify your email:\r\n\r\n{{.MagicLink}}\r\n\r\nOr use this verification code: {{.Code}}{{else}}Your verification code is:\r\n\r\n{{.Code}}{{end}}\r\n\r\nThe code expires in {{.ExpiresIn}}."
-	defaultPasswordResetSubject = "Reset your password"
-	defaultPasswordResetBody    = "{{if .MagicLink}}Click the link to reset your password:\r\n\r\n{{.MagicLink}}\r\n\r\nOr use this reset code: {{.Code}}{{else}}Your password reset code is:\r\n\r\n{{.Code}}{{end}}\r\n\r\nThe code expires in {{.ExpiresIn}}."
-)
 
 type SignupRequest struct {
 	ClientID     string `form:"client_id"     json:"client_id"`
@@ -52,32 +46,8 @@ type SignupRequest struct {
 	RedirectURI string `form:"redirect_uri" json:"redirect_uri"`
 	// Code finishes a flow (verify / reset confirm).
 	Code string `form:"code" json:"code"`
-}
-
-// renderSignupMail renders a subject/body template pair with fallbacks.
-func renderSignupMail(subjectTpl, defaultSubject, bodyTpl, defaultBody string, data EmailTemplateData) (string, string, error) {
-	if strings.TrimSpace(subjectTpl) == "" {
-		subjectTpl = defaultSubject
-	}
-	if strings.TrimSpace(bodyTpl) == "" {
-		bodyTpl = defaultBody
-	}
-
-	subject, err := renderEmailTemplate("signup_subject", subjectTpl, data)
-	if err != nil {
-		return "", "", fmt.Errorf("render subject: %w", err)
-	}
-	subject = cleanEmailSubject(subject)
-	if subject == "" {
-		subject = defaultSubject
-	}
-
-	body, err := renderEmailTemplate("signup_body", bodyTpl, data)
-	if err != nil {
-		return "", "", fmt.Errorf("render body: %w", err)
-	}
-
-	return subject, body, nil
+	// Lang is the language of the mail, like "tr" or "pt-BR".
+	Lang string `form:"lang" json:"lang"`
 }
 
 // validateSignupTemplates renders all signup mail templates with sample data
@@ -88,15 +58,14 @@ func validateSignupTemplates(cfg SignupSettings) error {
 		Name:        "User Name",
 		Code:        "123456",
 		MagicLink:   "https://app.example.com/login/?code=123456",
-		ExpiresIn:   cfg.GetCodeLifetime().String(),
 		ClientID:    "client",
 		RedirectURI: "https://app.example.com/login/",
 	}
 
-	if _, _, err := renderSignupMail(cfg.VerifySubject, defaultSignupVerifySubject, cfg.VerifyBodyTemplate, defaultSignupVerifyBody, sample); err != nil {
+	if err := cfg.verifyMail("").validate(cfg.GetCodeLifetime(), sample); err != nil {
 		return fmt.Errorf("verify template: %w", err)
 	}
-	if _, _, err := renderSignupMail(cfg.ResetSubject, defaultPasswordResetSubject, cfg.ResetBodyTemplate, defaultPasswordResetBody, sample); err != nil {
+	if err := cfg.resetMail("").validate(cfg.GetCodeLifetime(), sample); err != nil {
 		return fmt.Errorf("reset template: %w", err)
 	}
 
@@ -188,7 +157,7 @@ func (m *Auth) APISignup(w http.ResponseWriter, r *http.Request) {
 	verification := cfg.GetEmailVerification()
 
 	if !verification {
-		_, err := m.createSignupUser(r.Context(), email, name, req.Password, cfg.DefaultRoleIDs)
+		_, err := m.createSignupUser(r.Context(), email, name, req.Password, canonicalLocale(req.Lang), cfg.DefaultRoleIDs)
 		if err != nil {
 			if errors.Is(err, data.ErrConflict) {
 				httputil.HandleError(w, httputil.NewError("account already exists", nil, http.StatusConflict))
@@ -249,6 +218,7 @@ func (m *Auth) APISignup(w http.ResponseWriter, r *http.Request) {
 		Name:         name,
 		PasswordHash: passwordHash,
 		ClientID:     clientID,
+		Locale:       canonicalLocale(req.Lang),
 	}
 	if err := m.store.CreateFlowCode(r.Context(), flowKindSignup, hashEmailCode(code), flow, cfg.GetCodeLifetime()); err != nil {
 		slog.Error("signup code store failed", slog.String("error", err.Error()))
@@ -262,12 +232,11 @@ func (m *Auth) APISignup(w http.ResponseWriter, r *http.Request) {
 		Name:        name,
 		Code:        code,
 		MagicLink:   emailMagicLink(req.RedirectURI, client.WhitelistURLs, code),
-		ExpiresIn:   cfg.GetCodeLifetime().String(),
 		ClientID:    clientID,
 		RedirectURI: req.RedirectURI,
 	}
 
-	subject, body, err := renderSignupMail(cfg.VerifySubject, defaultSignupVerifySubject, cfg.VerifyBodyTemplate, defaultSignupVerifyBody, mailData)
+	message, err := cfg.verifyMail(emailCfg.Language).render(req.Lang, cfg.GetCodeLifetime(), mailData)
 	if err != nil {
 		slog.Error("signup template render failed", slog.String("error", err.Error()))
 		accepted()
@@ -276,7 +245,7 @@ func (m *Auth) APISignup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	go func() {
-		if err := sendEmail(emailCfg, email, subject, body); err != nil {
+		if err := sendEmail(emailCfg, email, message.Subject, message.Body); err != nil {
 			slog.Error("signup mail send failed", slog.String("error", err.Error()))
 		}
 	}()
@@ -286,16 +255,21 @@ func (m *Auth) APISignup(w http.ResponseWriter, r *http.Request) {
 
 // createSignupUser creates the local user record for a signup. The password
 // may be plain text or an already-bcrypt hash (hashUserPassword skips those).
-func (m *Auth) createSignupUser(ctx context.Context, email, name, password string, roleIDs []string) (string, error) {
+func (m *Auth) createSignupUser(ctx context.Context, email, name, password, locale string, roleIDs []string) (string, error) {
+	details := map[string]any{
+		"email":    email,
+		"name":     name,
+		"password": password,
+	}
+	if locale != "" {
+		details[localeKey] = locale
+	}
+
 	id, err := m.store.CreateUser(data.WithContextUserName(ctx, "signup"), data.User{
 		Alias:   []string{email},
 		Local:   true,
 		RoleIDs: slicesUnique(roleIDs),
-		Details: map[string]any{
-			"email":    email,
-			"name":     name,
-			"password": password,
-		},
+		Details: details,
 	})
 	if err != nil {
 		return "", err
@@ -336,7 +310,7 @@ func (m *Auth) APISignupVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, err := m.createSignupUser(r.Context(), flow.Email, flow.Name, flow.PasswordHash, cfg.DefaultRoleIDs); err != nil {
+	if _, err := m.createSignupUser(r.Context(), flow.Email, flow.Name, flow.PasswordHash, flow.Locale, cfg.DefaultRoleIDs); err != nil {
 		if errors.Is(err, data.ErrConflict) {
 			httputil.HandleError(w, httputil.NewError("account already exists", nil, http.StatusConflict))
 			return
@@ -417,14 +391,15 @@ func (m *Auth) APIPasswordReset(w http.ResponseWriter, r *http.Request) {
 		Name:        name,
 		Code:        code,
 		MagicLink:   emailMagicLink(req.RedirectURI, client.WhitelistURLs, code),
-		ExpiresIn:   cfg.GetCodeLifetime().String(),
 		ClientID:    clientID,
 		RedirectURI: req.RedirectURI,
 		UserID:      user.ID,
 		UserAlias:   user.Alias,
 	}
 
-	subject, body, err := renderSignupMail(cfg.ResetSubject, defaultPasswordResetSubject, cfg.ResetBodyTemplate, defaultPasswordResetBody, mailData)
+	mail := cfg.resetMail(emailCfg.Language)
+
+	message, err := mail.render(mail.userLanguage(user, req.Lang), cfg.GetCodeLifetime(), mailData)
 	if err != nil {
 		slog.Error("password reset template render failed", slog.String("error", err.Error()))
 		accepted()
@@ -433,7 +408,7 @@ func (m *Auth) APIPasswordReset(w http.ResponseWriter, r *http.Request) {
 	}
 
 	go func() {
-		if err := sendEmail(emailCfg, email, subject, body); err != nil {
+		if err := sendEmail(emailCfg, email, message.Subject, message.Body); err != nil {
 			slog.Error("password reset mail send failed", slog.String("error", err.Error()))
 		}
 	}()

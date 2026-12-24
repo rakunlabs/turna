@@ -40,6 +40,8 @@ type AccessTokenRequest struct {
 	// Resource is an RFC 8707 resource indicator; it lands in the access
 	// token audience so resource servers can check it.
 	Resource string `form:"resource" json:"resource"`
+	// Lang is the language of the email login mail, like "tr" or "pt-BR".
+	Lang string `form:"lang" json:"lang"`
 }
 
 type AccessTokenResponse struct {

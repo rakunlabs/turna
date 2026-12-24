@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"mime"
+	"mime/quotedprintable"
 	"net"
 	"net/http"
 	"net/smtp"
@@ -32,11 +33,14 @@ type emailFlow struct {
 }
 
 type EmailTemplateData struct {
-	Email       string   `json:"email"`
-	Name        string   `json:"name"`
-	Code        string   `json:"code"`
-	MagicLink   string   `json:"magic_link"`
+	Email     string `json:"email"`
+	Name      string `json:"name"`
+	Code      string `json:"code"`
+	MagicLink string `json:"magic_link"`
+	// ExpiresIn is a Go duration (15m0s), ExpiresText is in the mail language.
 	ExpiresIn   string   `json:"expires_in"`
+	ExpiresText string   `json:"expires_text"`
+	Lang        string   `json:"lang"`
 	ClientID    string   `json:"client_id"`
 	RedirectURI string   `json:"redirect_uri"`
 	UserID      string   `json:"user_id"`
@@ -56,15 +60,13 @@ type emailPreviewRequest struct {
 	Code        string        `json:"code"`
 	ClientID    string        `json:"client_id"`
 	RedirectURI string        `json:"redirect_uri"`
+	// Lang is the language to preview.
+	Lang string `json:"lang"`
+	// Kind is verify or reset to preview a mail of Signup instead of a login
+	// mail of Settings.
+	Kind   mailKind        `json:"kind"`
+	Signup *SignupSettings `json:"signup"`
 }
-
-const defaultEmailSubjectTemplate = "Your login code"
-
-const defaultEmailMagicLinkSubjectTemplate = "Your login link"
-
-const defaultEmailCodeBodyTemplate = "Your one-time login code is:\r\n\r\n{{.Code}}\r\n\r\nThe code expires in {{.ExpiresIn}}."
-
-const defaultEmailMagicLinkBodyTemplate = "Click the link to sign in:\r\n\r\n{{.MagicLink}}\r\n\r\nOr use this one-time code: {{.Code}}\r\n\r\nThe link expires in {{.ExpiresIn}}."
 
 func hashEmailCode(code string) string {
 	sum := sha256.Sum256([]byte(code))
@@ -94,47 +96,6 @@ func cleanEmailSubject(subject string) string {
 	return strings.TrimSpace(strings.Join(parts, " "))
 }
 
-// emailTemplatePair returns the subject/body templates and their defaults for
-// the relevant flow: the magic-link mail when a link is present, otherwise the
-// one-time code mail. The two flows are configured independently.
-func emailTemplatePair(cfg EmailSettings, magic bool) (subjectTpl, bodyTpl, defSubject, defBody string) {
-	if magic {
-		return cfg.MagicLinkSubject, cfg.MagicLinkBodyTemplate,
-			defaultEmailMagicLinkSubjectTemplate, defaultEmailMagicLinkBodyTemplate
-	}
-
-	return cfg.Subject, cfg.BodyTemplate,
-		defaultEmailSubjectTemplate, defaultEmailCodeBodyTemplate
-}
-
-func renderEmailSubject(cfg EmailSettings, data EmailTemplateData) (string, error) {
-	subjectTemplate, _, defSubject, _ := emailTemplatePair(cfg, data.MagicLink != "")
-	if strings.TrimSpace(subjectTemplate) == "" {
-		subjectTemplate = defSubject
-	}
-
-	subject, err := renderEmailTemplate("email_subject", subjectTemplate, data)
-	if err != nil {
-		return "", err
-	}
-
-	subject = cleanEmailSubject(subject)
-	if subject == "" {
-		subject = defSubject
-	}
-
-	return subject, nil
-}
-
-func renderEmailBody(cfg EmailSettings, data EmailTemplateData) (string, error) {
-	_, bodyTemplate, _, defBody := emailTemplatePair(cfg, data.MagicLink != "")
-	if strings.TrimSpace(bodyTemplate) == "" {
-		bodyTemplate = defBody
-	}
-
-	return renderEmailTemplate("email_body", bodyTemplate, data)
-}
-
 func emailMagicLink(redirectURI string, whitelist []string, code string) string {
 	if redirectURI == "" || !redirectAllowed(redirectURI, whitelist) {
 		return ""
@@ -152,7 +113,7 @@ func emailMagicLink(redirectURI string, whitelist []string, code string) string 
 	return linkURL.String()
 }
 
-func buildEmailMessage(cfg EmailSettings, to, code, clientID, redirectURI string, whitelist []string, user *data.UserExtended) (emailMessage, error) {
+func buildEmailMessage(cfg EmailSettings, to, code, clientID, redirectURI string, whitelist []string, user *data.UserExtended, lang string) (emailMessage, error) {
 	// magic link is an independent feature; only generate it when enabled.
 	magicLink := ""
 	if cfg.GetMagicLink() {
@@ -163,7 +124,6 @@ func buildEmailMessage(cfg EmailSettings, to, code, clientID, redirectURI string
 		Email:       to,
 		Code:        code,
 		MagicLink:   magicLink,
-		ExpiresIn:   cfg.GetCodeLifetime().String(),
 		ClientID:    clientID,
 		RedirectURI: redirectURI,
 	}
@@ -172,45 +132,30 @@ func buildEmailMessage(cfg EmailSettings, to, code, clientID, redirectURI string
 		data.UserAlias = user.Alias
 	}
 
-	subject, err := renderEmailSubject(cfg, data)
-	if err != nil {
-		return emailMessage{}, fmt.Errorf("render email subject: %w", err)
-	}
-	body, err := renderEmailBody(cfg, data)
-	if err != nil {
-		return emailMessage{}, fmt.Errorf("render email body: %w", err)
+	mail := cfg.codeMail()
+	if magicLink != "" {
+		mail = cfg.magicMail()
 	}
 
-	return emailMessage{Subject: subject, Body: body, MagicLink: data.MagicLink, Data: data}, nil
+	return mail.render(mail.userLanguage(user, lang), cfg.GetCodeLifetime(), data)
 }
 
 func validateEmailTemplates(cfg EmailSettings) error {
 	base := EmailTemplateData{
 		Email:       "user@example.com",
 		Code:        "123456",
-		ExpiresIn:   cfg.GetCodeLifetime().String(),
 		ClientID:    "client",
 		RedirectURI: "https://app.example.com/callback",
 		UserID:      "user-id",
 		UserAlias:   []string{"user@example.com"},
 	}
 
-	// validate the one-time code mail
-	codeData := base
-	if _, err := renderEmailSubject(cfg, codeData); err != nil {
-		return fmt.Errorf("code mail: %w", err)
-	}
-	if _, err := renderEmailBody(cfg, codeData); err != nil {
+	if err := cfg.codeMail().validate(cfg.GetCodeLifetime(), base); err != nil {
 		return fmt.Errorf("code mail: %w", err)
 	}
 
-	// validate the magic-link mail
-	magicData := base
-	magicData.MagicLink = "https://app.example.com/callback?code=123456"
-	if _, err := renderEmailSubject(cfg, magicData); err != nil {
-		return fmt.Errorf("magic link mail: %w", err)
-	}
-	if _, err := renderEmailBody(cfg, magicData); err != nil {
+	base.MagicLink = "https://app.example.com/callback?code=123456"
+	if err := cfg.magicMail().validate(cfg.GetCodeLifetime(), base); err != nil {
 		return fmt.Errorf("magic link mail: %w", err)
 	}
 
@@ -252,14 +197,25 @@ func sendEmail(cfg EmailSettings, to, subject, body string) error {
 		return fmt.Errorf("email from address is not configured")
 	}
 
+	// localized bodies are not ASCII and links can exceed the SMTP line limit
+	var encoded bytes.Buffer
+	qp := quotedprintable.NewWriter(&encoded)
+	if _, err := qp.Write([]byte(body)); err != nil {
+		return fmt.Errorf("encode body: %w", err)
+	}
+	if err := qp.Close(); err != nil {
+		return fmt.Errorf("encode body: %w", err)
+	}
+
 	msg := strings.Join([]string{
 		"From: " + from,
 		"To: " + to,
 		"Subject: " + mime.QEncoding.Encode("utf-8", subject),
 		"MIME-Version: 1.0",
 		"Content-Type: text/plain; charset=utf-8",
+		"Content-Transfer-Encoding: quoted-printable",
 		"",
-		body,
+		encoded.String(),
 	}, "\r\n")
 
 	tlsConfig := &tls.Config{
@@ -485,7 +441,7 @@ func (m *Auth) APIEmailCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	message, err := buildEmailMessage(cfg, email, code, clientID, req.RedirectURI, emailClient.WhitelistURLs, user)
+	message, err := buildEmailMessage(cfg, email, code, clientID, req.RedirectURI, emailClient.WhitelistURLs, user, req.Lang)
 	if err != nil {
 		slog.Error("email login template render failed", slog.String("error", err.Error()))
 		accepted()
@@ -500,6 +456,38 @@ func (m *Auth) APIEmailCode(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	accepted()
+}
+
+func buildPreview(req emailPreviewRequest, email, code string) (emailMessage, error) {
+	var mail mailTemplates
+
+	switch req.Kind {
+	case "":
+		return buildEmailMessage(req.Settings, email, code, req.ClientID, req.RedirectURI, nil, nil, req.Lang)
+	case mailKindVerify, mailKindReset:
+		if req.Signup == nil {
+			return emailMessage{}, fmt.Errorf("signup settings are required for kind %q", req.Kind)
+		}
+		if err := parseSignupSettingDurations(req.Signup); err != nil {
+			return emailMessage{}, fmt.Errorf("invalid code_lifetime: %w", err)
+		}
+
+		mail = req.Signup.verifyMail(req.Settings.Language)
+		if req.Kind == mailKindReset {
+			mail = req.Signup.resetMail(req.Settings.Language)
+		}
+	default:
+		return emailMessage{}, fmt.Errorf("unknown kind %q", req.Kind)
+	}
+
+	return mail.render(req.Lang, req.Signup.GetCodeLifetime(), EmailTemplateData{
+		Email:       email,
+		Name:        "User Name",
+		Code:        code,
+		MagicLink:   emailMagicLink(req.RedirectURI, nil, code),
+		ClientID:    req.ClientID,
+		RedirectURI: req.RedirectURI,
+	})
 }
 
 func (m *Auth) EmailPreviewAPI(w http.ResponseWriter, r *http.Request) {
@@ -523,7 +511,7 @@ func (m *Auth) EmailPreviewAPI(w http.ResponseWriter, r *http.Request) {
 		code = "123456"
 	}
 
-	message, err := buildEmailMessage(req.Settings, email, code, req.ClientID, req.RedirectURI, nil, nil)
+	message, err := buildPreview(req, email, code)
 	if err != nil {
 		httputil.HandleError(w, httputil.NewError("cannot render email preview", err, http.StatusBadRequest))
 		return

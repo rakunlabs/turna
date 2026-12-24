@@ -27,7 +27,8 @@ export type Tab =
 
 export type NavItem = { id: Tab; label: string };
 
-export type NavGroup = { label: string; items: NavItem[] };
+/** `translated` groups are shown in the language of the page. */
+export type NavGroup = { label: string; items: NavItem[]; translated?: boolean };
 
 /**
  * The seven groups are the operator's existing map and stay exactly as they

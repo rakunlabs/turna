@@ -5,12 +5,14 @@
   import Section from "./ui/Section.svelte";
   import Seal from "./ui/Seal.svelte";
   import Entry from "./ui/Entry.svelte";
+  import LanguagePicker from "./ui/LanguagePicker.svelte";
   import BreakSeal from "./ui/BreakSeal.svelte";
   import { isWebAuthnSupported, startRegistration } from "../lib/webauthn";
   import type { ServerCreationOptions } from "../lib/webauthn";
   import type { AnyRecord } from "../lib/api";
   import { fieldText, formatStamp } from "../lib/records";
-  import { docket, messageOf, session } from "../lib/state/session.svelte";
+  import { docket, session } from "../lib/state/session.svelte";
+  import { around, duration, errorOf, i18n, localized, t, uiLanguages } from "../lib/state/i18n.svelte";
   import { issuedSecrets } from "../lib/state/issued-secrets.svelte";
   import { apiKeyRevisionHeaders } from "../lib/revisions";
 
@@ -66,6 +68,8 @@
     method: string;
   } | null>(null);
 
+  const verdictText = $derived(around(checkVerdict?.allowed ? "allowed_note" : "denied_note"));
+
   const checkMethodOptions = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
 
   // password
@@ -99,13 +103,13 @@
   let ownKeyExpires = $state("720h");
   let pendingKeyRevoke = $state("");
 
-  const ownKeyPresets = [
-    { label: "24 hours", value: "24h" },
-    { label: "7 days", value: "168h" },
-    { label: "30 days", value: "720h" },
-    { label: "90 days", value: "2160h" },
-    { label: "No expiry", value: "" },
-  ];
+  const ownKeyPresets = $derived([
+    { label: duration(24, "hour"), value: "24h" },
+    { label: duration(7, "day"), value: "168h" },
+    { label: duration(30, "day"), value: "720h" },
+    { label: duration(90, "day"), value: "2160h" },
+    { label: t("key_no_expiry"), value: "" },
+  ]);
 
   const patEnabled = $derived(session.capabilities?.api_key_self_service === true);
 
@@ -117,14 +121,12 @@
   const passwordMismatch = $derived(confirmPassword.length > 0 && newPassword !== confirmPassword);
   const totpOn = $derived(me?.totp_enabled === true);
 
-  async function copyText(value: string, what: string) {
+  async function copyText(value: string) {
     try {
       await navigator.clipboard.writeText(value);
-      docket.commit(`${what} copied to the clipboard.`);
+      docket.commit(t("copied"));
     } catch {
-      docket.reject(
-        "This browser did not allow the page to use the clipboard. Select the text and copy it by hand.",
-      );
+      docket.reject(t("copy_refused"));
     }
   }
 
@@ -136,9 +138,20 @@
     } catch (err) {
       // Keep what is already on screen (recovery codes shown once live under
       // it); only a first load with nothing to show falls back to the error.
-      loadError = messageOf(err, "Cannot load account");
+      loadError = errorOf(err, "Cannot load account");
       if (me) docket.reject(loadError);
     }
+  }
+
+  async function saveLocale(locale: string) {
+    const ok = await session.run(localized(async () => {
+      await session.request("me/locale", { method: "POST", body: JSON.stringify({ locale }) });
+    }));
+    if (ok) {
+      await i18n.use(locale);
+      docket.commit(t("language_saved"));
+    }
+    await loadMe();
   }
 
   async function loadPasskeys() {
@@ -147,7 +160,7 @@
       passkeys = res.payload ?? [];
       passkeysError = "";
     } catch (err) {
-      passkeysError = messageOf(err, "Passkeys could not be read");
+      passkeysError = errorOf(err, "Passkeys could not be read");
     }
   }
 
@@ -168,14 +181,14 @@
       ownKeys = res.payload ?? [];
       ownKeysError = "";
     } catch (err) {
-      ownKeysError = messageOf(err, "Access keys could not be read");
+      ownKeysError = errorOf(err, "Access keys could not be read");
     }
   }
 
   async function createOwnKey() {
     if (session.busy || issuedSecrets.ownKey) return;
     const generation = issuedSecrets.generation;
-    const ok = await session.run(async () => {
+    const ok = await session.run(localized(async () => {
       const res = await session.request<{ id: string; key: string; expires_at?: string }>(
         "api-keys",
         {
@@ -193,24 +206,24 @@
       ownKeyName = "";
       ownKeyDescription = "";
       await loadOwnKeys();
-    }, "Access key create failed");
+    }), "Access key create failed");
 
     if (ok) {
-      docket.commit("Access key issued. Copy it now — it is not stored and cannot be shown again.");
+      docket.commit(t("key_issued"));
     }
   }
 
   async function revokeOwnKey(id: string) {
     pendingKeyRevoke = "";
 
-    const ok = await session.run(async () => {
+    const ok = await session.run(localized(async () => {
       const key = ownKeys.find((key) => key.id === id);
       await session.request(`api-keys/${encodeURIComponent(id)}`, { method: "DELETE", headers: apiKeyRevisionHeaders(key?.revision) });
       await loadOwnKeys();
-    }, "Access key revoke failed");
+    }), "Access key revoke failed");
 
     if (ok) {
-      docket.commit("Access key revoked. Anything still sending it is refused from now on.");
+      docket.commit(t("key_revoked"));
     }
   }
 
@@ -219,12 +232,12 @@
   }
 
   function ownKeyStanding(key: OwnKeyMeta): { label: string; state: "endorsed" | "broken" | "held" } {
-    if (key.disabled) return { label: "Suspended", state: "held" };
+    if (key.disabled) return { label: t("suspended"), state: "held" };
     if (key.expires_at && new Date(key.expires_at).getTime() < Date.now()) {
-      return { label: "Expired", state: "broken" };
+      return { label: t("expired"), state: "broken" };
     }
 
-    return { label: "Active", state: "endorsed" };
+    return { label: t("active"), state: "endorsed" };
   }
 
   // ////////////////////////////////////////////////////////////////
@@ -232,23 +245,23 @@
 
   async function changePassword() {
     if (newPassword !== confirmPassword) {
-      docket.reject("The two new-password boxes do not match. Retype both and try again.");
+      docket.reject(t("password_mismatch"));
       return;
     }
 
-    const ok = await session.run(async () => {
+    const ok = await session.run(localized(async () => {
       await session.request("me/password", {
         method: "POST",
         body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
       });
-    }, "Password update failed");
+    }), "Password update failed");
 
     if (!ok) return;
 
     currentPassword = "";
     newPassword = "";
     confirmPassword = "";
-    docket.commit("Password changed. Use the new one the next time you sign in.");
+    docket.commit(t("password_changed"));
   }
 
   // ////////////////////////////////////////////////////////////////
@@ -257,7 +270,7 @@
   async function totpRegister() {
     if (session.busy || issuedSecrets.totpSecret || issuedSecrets.recoveryCodes.length) return;
     const generation = issuedSecrets.generation;
-    const ok = await session.run(async () => {
+    const ok = await session.run(localized(async () => {
       const res = await session.request<{ secret: string; url: string }>("totp/register", {
         method: "POST",
         body: "{}",
@@ -266,14 +279,14 @@
       if (generation !== issuedSecrets.generation) throw new Error("The account changed during TOTP setup");
       issuedSecrets.totpSecret = res.payload.secret;
       issuedSecrets.totpURL = res.payload.url;
-    }, "TOTP register failed");
+    }), "TOTP register failed");
 
-    if (ok) docket.commit("Add the secret to your authenticator app, then enter a code to finish.");
+    if (ok) docket.commit(t("totp_started"));
   }
 
   async function totpConfirm() {
     const generation = issuedSecrets.generation;
-    const ok = await session.run(async () => {
+    const ok = await session.run(localized(async () => {
       const res = await session.request<{ recovery_codes?: string[] }>("totp/confirm", {
         method: "POST",
         body: JSON.stringify({ code: totpCode.trim() }),
@@ -286,15 +299,15 @@
       totpCode = "";
       if (me) me.totp_enabled = true;
       await loadMe();
-    }, "TOTP confirm failed");
+    }), "TOTP confirm failed");
 
-    if (ok) docket.commit("Two-step codes are on. Write down the recovery codes before you leave.");
+    if (ok) docket.commit(t("totp_enabled"));
   }
 
   async function totpRecovery() {
     if (session.busy || issuedSecrets.recoveryCodes.length) return;
     const generation = issuedSecrets.generation;
-    const ok = await session.run(async () => {
+    const ok = await session.run(localized(async () => {
       const res = await session.request<{ recovery_codes?: string[] }>("totp/recovery", {
         method: "POST",
         body: "{}",
@@ -302,29 +315,29 @@
 
       if (generation !== issuedSecrets.generation) throw new Error("The account changed while recovery codes were being issued");
       issuedSecrets.recoveryCodes = res.payload.recovery_codes ?? [];
-    }, "Recovery regenerate failed");
+    }), "Recovery regenerate failed");
 
-    if (ok) docket.commit("New recovery codes issued. The previous set no longer works.");
+    if (ok) docket.commit(t("recovery_issued"));
   }
 
   async function totpDisable() {
-    const ok = await session.run(async () => {
+    const ok = await session.run(localized(async () => {
       await session.request("totp", { method: "DELETE" });
       issuedSecrets.totpSecret = "";
       issuedSecrets.totpURL = "";
       issuedSecrets.recoveryCodes = [];
       if (me) me.totp_enabled = false;
       await loadMe();
-    }, "TOTP disable failed");
+    }), "TOTP disable failed");
 
-    if (ok) docket.commit("Two-step codes are off. Password and email-code sign-in no longer require this second factor.");
+    if (ok) docket.commit(t("totp_disabled"));
   }
 
   // ////////////////////////////////////////////////////////////////
   // passkeys
 
   async function passkeyRegister() {
-    const ok = await session.run(async () => {
+    const ok = await session.run(localized(async () => {
       const begin = await session.request<{ session_id: string; options: ServerCreationOptions }>(
         "passkey/register",
         { method: "POST", body: "{}" },
@@ -343,20 +356,20 @@
 
       passkeyLabel = "";
       await Promise.all([loadPasskeys(), loadMe()]);
-    }, "Passkey register failed");
+    }), "Passkey register failed");
 
-    if (ok) docket.commit("Passkey registered. You can now sign in with this device.");
+    if (ok) docket.commit(t("passkey_registered"));
   }
 
   async function passkeyDelete(id: string) {
     pendingPasskey = "";
 
-    const ok = await session.run(async () => {
+    const ok = await session.run(localized(async () => {
       await session.request(`passkey/credentials/${encodeURIComponent(id)}`, { method: "DELETE" });
       await Promise.all([loadPasskeys(), loadMe()]);
-    }, "Passkey delete failed");
+    }), "Passkey delete failed");
 
-    if (ok) docket.commit("Passkey removed. That device can no longer sign you in.");
+    if (ok) docket.commit(t("passkey_removed"));
   }
 
   function passkeyName(passkey: PasskeyMeta) {
@@ -381,7 +394,7 @@
       checkVerdict = { allowed: Boolean(body.allowed), ...terms };
     } catch (err) {
       checkVerdict = null;
-      docket.reject(messageOf(err, "Access check failed"));
+      docket.reject(errorOf(err, "Access check failed"));
     } finally {
       checkRunning = false;
     }
@@ -405,86 +418,96 @@
 {/snippet}
 
 <Instrument
-  title="Your account"
-  note="Everything here belongs to you alone: how you sign in, and what this system currently knows about you. Changes take effect immediately."
+  title={t("account_title")}
+  note={t("account_note")}
 >
   {#snippet custody()}
     {#if me}
-      <span class="stamp">Signed in as <span class="serial stamp-raw">{me.id}</span></span>
+      <span class="stamp">{t("signed_in_as")} <span class="serial stamp-raw">{me.id}</span></span>
       <Seal
         state={me.is_active ? "endorsed" : "broken"}
-        label={me.is_active ? "Active" : "Suspended"}
+        label={me.is_active ? t("active") : t("suspended")}
       />
-      <span class="stamp">{me.local ? "Local account" : "Directory account"}</span>
+      <span class="stamp">{me.local ? t("local_account") : t("directory_account")}</span>
     {:else}
-      <span class="stamp">Reading your record…</span>
+      <span class="stamp">{t("account_reading")}</span>
     {/if}
   {/snippet}
 
   {#if !me}
     <div class="border border-dashed border-rule px-6 py-14 text-center">
       <p class="text-[15px] font-semibold text-ink">
-        {loadError ? "Your account could not be read" : "Reading your account…"}
+        {loadError ? t("account_unreadable") : t("account_reading")}
       </p>
       {#if loadError}
         <p class="mx-auto mt-2 max-w-[62ch] text-[13px] leading-[1.6] text-muted">{loadError}</p>
         <p class="mx-auto mt-3 max-w-[62ch] text-[13px] leading-[1.6] text-muted">
-          This page needs a signed-in session. The request reached the server without an
-          <span class="serial">X-User</span> header, which usually means the session middleware is not
-          in front of these routes. Ask whoever runs this service to check that.
+          {around("account_unreadable_note")[0]}<span class="serial">X-User</span>{around("account_unreadable_note")[1]}
         </p>
         <button type="button" class="act mt-6" disabled={session.busy} onclick={() => void loadAll()}>
-          Try again
+          {t("try_again")}
         </button>
       {/if}
     </div>
   {:else}
-    <Section title="Who you are" first>
+    <Section title={t("who_title")} first>
       <dl class="divide-y divide-rule border-y border-rule">
         <div class="grid gap-x-4 gap-y-0.5 py-2.5 sm:grid-cols-[11rem_minmax(0,1fr)]">
-          <dt class="stamp sm:pt-[3px]">Account ID</dt>
+          <dt class="stamp sm:pt-[3px]">{t("account_id")}</dt>
           <dd class="serial min-w-0 break-all text-[13px] text-ink">{me.id}</dd>
         </div>
 
         <div class="grid gap-x-4 gap-y-0.5 py-2.5 sm:grid-cols-[11rem_minmax(0,1fr)]">
-          <dt class="stamp sm:pt-[3px]">Sign-in names</dt>
+          <dt class="stamp sm:pt-[3px]">{t("signin_names")}</dt>
           <dd class="serial min-w-0 break-all text-[13px] text-ink">{aliases || "—"}</dd>
         </div>
 
         {#if profileName}
           <div class="grid gap-x-4 gap-y-0.5 py-2.5 sm:grid-cols-[11rem_minmax(0,1fr)]">
-            <dt class="stamp sm:pt-[3px]">Name</dt>
+            <dt class="stamp sm:pt-[3px]">{t("name")}</dt>
             <dd class="min-w-0 break-words text-[13px] text-ink">{profileName}</dd>
           </div>
         {/if}
 
         {#if profileEmail}
           <div class="grid gap-x-4 gap-y-0.5 py-2.5 sm:grid-cols-[11rem_minmax(0,1fr)]">
-            <dt class="stamp sm:pt-[3px]">Email</dt>
+            <dt class="stamp sm:pt-[3px]">{t("email")}</dt>
             <dd class="min-w-0 break-all text-[13px] text-ink">{profileEmail}</dd>
           </div>
         {/if}
 
         <div class="grid gap-x-4 gap-y-0.5 py-2.5 sm:grid-cols-[11rem_minmax(0,1fr)]">
-          <dt class="stamp sm:pt-[3px]">Where it lives</dt>
+          <dt class="stamp sm:pt-[3px]">{t("lives_title")}</dt>
           <dd class="min-w-0 text-[13px] leading-[1.55] text-muted">
             {me.local
-              ? "This account is stored here, so you set your own password."
-              : "This account comes from your organisation's directory. Your password is changed there, not here."}
+              ? t("lives_local")
+              : t("lives_directory")}
           </dd>
         </div>
       </dl>
+
+      <div class="mt-6 max-w-[24rem]">
+        <LanguagePicker
+          label={t("language")}
+          languages={uiLanguages}
+          native
+          empty={t("language_empty")}
+          hint={t("language_hint")}
+          disabled={session.busy}
+          bind:value={() => fieldText(me?.details?.locale), (v) => void saveLocale(v)}
+        />
+      </div>
     </Section>
 
     <Section
-      title="What you are allowed to do"
-      note="Set for you by an administrator. Nothing on this page can change them — they are shown so you know what your sign-in carries."
+      title={t("access_title")}
+      note={t("access_note")}
     >
       <div class="grid gap-x-10 gap-y-8 sm:grid-cols-2">
         <div class="min-w-0">
-          <p class="stamp stamp-ink">Roles · {me.roles.length}</p>
+          <p class="stamp stamp-ink">{t("roles")} · {me.roles.length}</p>
           {#if me.roles.length === 0}
-            <p class="mt-2 text-[13px] text-muted">No roles granted.</p>
+            <p class="mt-2 text-[13px] text-muted">{t("roles_none")}</p>
           {:else}
             <ul class="mt-2 divide-y divide-rule border-t border-rule">
               {#each visibleRoles as role, i (i)}
@@ -498,16 +521,16 @@
                 aria-expanded={showAllRoles}
                 onclick={() => (showAllRoles = !showAllRoles)}
               >
-                {showAllRoles ? "Show fewer" : `Show all ${me.roles.length} roles`}
+                {showAllRoles ? t("show_fewer") : t("show_all", { n: me.roles.length })}
               </button>
             {/if}
           {/if}
         </div>
 
         <div class="min-w-0">
-          <p class="stamp stamp-ink">Permissions · {me.permissions.length}</p>
+          <p class="stamp stamp-ink">{t("permissions")} · {me.permissions.length}</p>
           {#if me.permissions.length === 0}
-            <p class="mt-2 text-[13px] text-muted">No permissions granted.</p>
+            <p class="mt-2 text-[13px] text-muted">{t("permissions_none")}</p>
           {:else}
             <ul class="mt-2 divide-y divide-rule border-t border-rule">
               {#each visiblePermissions as permission, i (i)}
@@ -521,7 +544,7 @@
                 aria-expanded={showAllPermissions}
                 onclick={() => (showAllPermissions = !showAllPermissions)}
               >
-                {showAllPermissions ? "Show fewer" : `Show all ${me.permissions.length} permissions`}
+                {showAllPermissions ? t("show_fewer") : t("show_all", { n: me.permissions.length })}
               </button>
             {/if}
           {/if}
@@ -530,34 +553,34 @@
     </Section>
 
     <Section
-      title="Check your access"
-      note="Ask whether your sign-in would be allowed to make a given request. Nothing is written — this asks the same permission graph the middleware asks on every request."
+      title={t("check_title")}
+      note={t("check_note")}
     >
       <div class="grid gap-5 sm:grid-cols-3">
         <Entry
-          label="Host"
+          label={t("host")}
           bind:value={checkHost}
           placeholder="api.example.com"
           mono
-          hint="Left empty, only permissions that match an empty host can pass."
+          hint={t("host_hint")}
         />
 
         <Entry
-          label="Path"
+          label={t("path")}
           bind:value={checkPath}
           placeholder="/path/to/check"
           mono
-          hint="The request path, as the service would see it."
+          hint={t("path_hint")}
         />
 
         <div class="min-w-0">
-          <label class="stamp block" for="self-check-method">Method</label>
+          <label class="stamp block" for="self-check-method">{t("method")}</label>
           <input
             id="self-check-method"
             class="entry serial mt-1.5"
             list="self-check-methods"
             autocomplete="off"
-            placeholder="GET or custom method"
+            placeholder={t("method_placeholder")}
             bind:value={checkMethod}
           />
           <datalist id="self-check-methods">
@@ -566,7 +589,7 @@
             {/each}
           </datalist>
           <p class="mt-1.5 text-[12px] leading-[1.5] text-muted">
-            Compared case-insensitively; a custom verb is accepted.
+            {t("method_hint")}
           </p>
         </div>
       </div>
@@ -578,7 +601,7 @@
           disabled={checkRunning || !checkPath.trim()}
           onclick={() => void runSelfCheck()}
         >
-          {checkRunning ? "Checking…" : "Run check"}
+          {checkRunning ? t("checking") : t("check_run")}
         </button>
 
         {#if checkVerdict}
@@ -588,7 +611,7 @@
             disabled={checkRunning}
             onclick={() => (checkVerdict = null)}
           >
-            Clear verdict
+            {t("check_clear")}
           </button>
         {/if}
       </div>
@@ -599,24 +622,12 @@
             <div class="flex items-center gap-3">
               <Seal
                 state={checkVerdict.allowed ? "endorsed" : "broken"}
-                label={checkVerdict.allowed ? "Allowed" : "Denied"}
+                label={checkVerdict.allowed ? t("allowed") : t("denied")}
               />
               <p class="text-[13.5px] leading-[1.6] text-ink">
-                {#if checkVerdict.allowed}
-                  Your sign-in holds a permission that covers
-                  <span class="serial">{checkVerdict.method || "—"}</span>
-                  <span class="serial">{checkVerdict.path || "—"}</span>{checkVerdict.host
-                    ? " on "
-                    : ""}{#if checkVerdict.host}<span class="serial">{checkVerdict.host}</span
-                    >{/if}.
-                {:else}
-                  Nothing granted to you covers
-                  <span class="serial">{checkVerdict.method || "—"}</span>
-                  <span class="serial">{checkVerdict.path || "—"}</span>{checkVerdict.host
-                    ? " on "
-                    : ""}{#if checkVerdict.host}<span class="serial">{checkVerdict.host}</span
-                    >{/if}.
-                {/if}
+                {verdictText[0]}<span class="serial break-all"
+                  >{checkVerdict.method || "—"} {checkVerdict.host}{checkVerdict.path || "—"}</span
+                >{verdictText[1]}
               </p>
             </div>
           </div>
@@ -626,29 +637,29 @@
 
     {#if me.local}
       <Section
-        title="Password"
-        note="Changing it here replaces the password you type when you sign in. Sessions you already have stay open."
+        title={t("password")}
+        note={t("password_note")}
       >
         <div class="grid gap-5 sm:grid-cols-3">
           <Entry
-            label="Current password"
+            label={t("password_current")}
             type="password"
             autocomplete="current-password"
             bind:value={currentPassword}
           />
           <Entry
-            label="New password"
+            label={t("password_new")}
             type="password"
             autocomplete="new-password"
-            hint={`At least ${passwordMinLength} characters.`}
+            hint={t("password_min", { min: passwordMinLength })}
             invalid={newPassword.length > 0 && newPassword.length < passwordMinLength}
             bind:value={newPassword}
           />
           <Entry
-            label="Repeat new password"
+            label={t("password_repeat")}
             type="password"
             autocomplete="new-password"
-            hint={passwordMismatch ? "These two do not match yet." : ""}
+            hint={passwordMismatch ? t("password_mismatch") : ""}
             invalid={passwordMismatch}
             bind:value={confirmPassword}
           />
@@ -664,33 +675,32 @@
               newPassword !== confirmPassword}
             onclick={() => void changePassword()}
           >
-            {session.busy ? "Changing…" : "Change password"}
+            {session.busy ? t("password_changing") : t("password_change")}
           </button>
         </div>
       </Section>
     {/if}
 
     <Section
-      title="Two-step codes"
-      note="A six-digit code from an authenticator app, asked for after your password. It means a stolen password on its own is not enough to sign in as you."
+      title={t("totp_title")}
+      note={t("totp_note")}
     >
       {#snippet aside()}
-        <Seal state={totpOn ? "endorsed" : "void"} label={totpOn ? "On" : "Off"} />
+        <Seal state={totpOn ? "endorsed" : "void"} label={totpOn ? t("on") : t("off")} />
       {/snippet}
 
       {#if issuedSecrets.recoveryCodes.length > 0}
         <div class="guilloche stamp-in mb-8 border border-seal bg-sheet">
           <div class="hatch flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-seal/40 px-5 py-3">
-            <span class="stamp text-seal">Shown once</span>
+            <span class="stamp text-seal">{t("shown_once")}</span>
             <span class="text-[13px] leading-[1.5] text-ink">
-              These recovery codes will never be displayed again.
+              {t("recovery_once")}
             </span>
           </div>
 
           <div class="px-5 py-6">
             <p class="max-w-[68ch] text-[13px] leading-[1.6] text-muted">
-              Each code signs you in once if you lose your authenticator app. Keep them somewhere you
-              can reach without your phone — printed, or in a password manager.
+              {t("recovery_note")}
             </p>
 
             <ul class="mt-5 grid grid-cols-2 gap-x-6 gap-y-1 sm:grid-cols-3 lg:grid-cols-4">
@@ -705,13 +715,13 @@
               <button
                 type="button"
                 class="act act-primary"
-                onclick={() => void copyText(issuedSecrets.recoveryCodes.join("\n"), "Recovery codes")}
+                onclick={() => void copyText(issuedSecrets.recoveryCodes.join("\n"))}
               >
                 {@render copyGlyph()}
-                Copy all codes
+                {t("copy")}
               </button>
               <button type="button" class="act" onclick={() => (issuedSecrets.recoveryCodes = [])}>
-                I have stored them
+                {t("saved")}
               </button>
             </div>
           </div>
@@ -721,32 +731,31 @@
       {#if issuedSecrets.totpSecret}
         <div class="border border-rule bg-sheet">
           <div class="border-b border-rule px-5 py-4">
-            <p class="stamp stamp-ink">Step 1 — add the secret to your app</p>
+            <p class="stamp stamp-ink">{t("totp_step1")}</p>
             <p class="mt-2 max-w-[68ch] text-[13px] leading-[1.6] text-muted">
-              Open your authenticator app, choose to add an account by entering a key, and paste the
-              secret below. The long link does the same thing if your app accepts one.
+              {t("totp_step1_note")}
             </p>
 
             <p class="serial mt-4 break-all text-[15px] font-semibold text-ink">{issuedSecrets.totpSecret}</p>
             <p class="serial mt-2 break-all text-[12px] leading-[1.55] text-muted">{issuedSecrets.totpURL}</p>
 
             <div class="mt-4 flex flex-wrap gap-2">
-              <button type="button" class="act" onclick={() => void copyText(issuedSecrets.totpSecret, "Secret")}>
+              <button type="button" class="act" onclick={() => void copyText(issuedSecrets.totpSecret)}>
                 {@render copyGlyph()}
-                Copy secret
+                {t("copy")}
               </button>
-              <button type="button" class="act" onclick={() => void copyText(issuedSecrets.totpURL, "Setup link")}>
+              <button type="button" class="act" onclick={() => void copyText(issuedSecrets.totpURL)}>
                 {@render copyGlyph()}
-                Copy setup link
+                {t("totp_copy_link")}
               </button>
             </div>
           </div>
 
           <div class="px-5 py-4">
-            <p class="stamp stamp-ink">Step 2 — prove it works</p>
+            <p class="stamp stamp-ink">{t("totp_step2")}</p>
             <div class="mt-3 flex flex-wrap items-end gap-4">
               <div class="w-40">
-                <label class="stamp block" for="totp-confirm-code">Code from the app</label>
+                <label class="stamp block" for="totp-confirm-code">{t("totp_code")}</label>
                 <input
                   id="totp-confirm-code"
                   class="entry serial mt-1.5 text-[15px]"
@@ -763,30 +772,29 @@
                 disabled={session.busy || totpCode.trim().length !== 6}
                 onclick={() => void totpConfirm()}
               >
-                {session.busy ? "Checking…" : "Turn on two-step codes"}
+                {session.busy ? t("checking") : t("totp_turn_on")}
               </button>
             </div>
             <p class="mt-3 max-w-[68ch] text-[12px] leading-[1.55] text-muted">
-              Nothing changes about your sign-in until this code is accepted.
+              {t("totp_step2_note")}
             </p>
           </div>
         </div>
       {:else if me.totp_enabled}
         <p class="max-w-[70ch] text-[13px] leading-[1.6] text-ink">
-          Two-step codes are on. When you sign in with your password or an email code you will also be asked for the
-          current code from your authenticator app, or for one of your recovery codes.
+          {t("totp_on_note")}
         </p>
 
         <div class="mt-8 grid gap-8">
           <div>
-            <p class="stamp stamp-ink">Replace your recovery codes</p>
+            <p class="stamp stamp-ink">{t("recovery_replace")}</p>
             <p class="mt-2 max-w-[70ch] text-[13px] leading-[1.6] text-muted">
-              Do this if you think someone else has seen them, or you no longer know where they are.
+              {t("recovery_replace_note")}
             </p>
             <div class="mt-3">
               <BreakSeal
-                consequence="Issuing a new set invalidates every recovery code you were given before. Any copy you printed or saved stops working the moment the new set appears, and the old codes cannot be brought back."
-                action="Issue new recovery codes"
+                consequence={t("recovery_consequence")}
+                action={t("recovery_issue")}
                 disabled={session.busy || issuedSecrets.recoveryCodes.length > 0}
                 onconfirm={() => void totpRecovery()}
               />
@@ -794,14 +802,14 @@
           </div>
 
           <div>
-            <p class="stamp stamp-ink">Turn two-step codes off</p>
+            <p class="stamp stamp-ink">{t("totp_turn_off")}</p>
             <p class="mt-2 max-w-[70ch] text-[13px] leading-[1.6] text-muted">
-              Your password alone would then be enough to sign in as you.
+              {t("totp_turn_off_note")}
             </p>
             <div class="mt-3">
               <BreakSeal
-                consequence="Turning this off deletes your authenticator secret and every unused recovery code. Sign-in will need only your password from the next attempt onward, and this cannot be undone — setting it up again gives you a new secret to scan and a new set of codes."
-                action="Turn off two-step codes"
+                consequence={t("totp_off_consequence")}
+                action={t("totp_turn_off")}
                 disabled={session.busy}
                 onconfirm={() => void totpDisable()}
               />
@@ -810,9 +818,7 @@
         </div>
       {:else}
         <p class="max-w-[70ch] text-[13px] leading-[1.6] text-ink">
-          Two-step codes are off. Setting them up takes a minute: you add a secret to an
-          authenticator app on your phone, type back the code it shows, and you are given recovery
-          codes in case you lose the phone.
+          {t("totp_off_note")}
         </p>
         <div class="mt-5">
           <button
@@ -821,34 +827,33 @@
             disabled={session.busy}
             onclick={() => void totpRegister()}
           >
-            {session.busy ? "Preparing…" : "Set up two-step codes"}
+            {session.busy ? t("totp_preparing") : t("totp_setup")}
           </button>
         </div>
       {/if}
     </Section>
 
     <Section
-      title="Passkeys"
-      note="A passkey lets you sign in with the fingerprint, face or PIN of a device you already trust — no password to type or remember. Register one per device."
+      title={t("passkeys")}
+      note={t("passkeys_note")}
     >
       {#snippet aside()}
-        <span class="stamp">{passkeys.length} registered</span>
+        <span class="stamp">{t("passkeys_count", { n: passkeys.length })}</span>
       {/snippet}
 
       {#if passkeysError}
         <div class="border border-dashed border-seal/60 px-6 py-10 text-center" role="alert">
-          <p class="text-[15px] font-semibold text-ink">Your passkeys could not be read</p>
+          <p class="text-[15px] font-semibold text-ink">{t("passkeys_unreadable")}</p>
           <p class="mx-auto mt-2 max-w-[58ch] text-[13px] leading-[1.6] text-muted">{passkeysError}</p>
           <button type="button" class="act mt-5" disabled={session.busy} onclick={() => void loadPasskeys()}>
-            Try again
+          {t("try_again")}
           </button>
         </div>
       {:else if passkeys.length === 0}
         <div class="border border-dashed border-rule px-6 py-12 text-center">
-          <p class="text-[15px] font-semibold text-ink">No passkeys registered</p>
+          <p class="text-[15px] font-semibold text-ink">{t("passkeys_none")}</p>
           <p class="mx-auto mt-2 max-w-[58ch] text-[13px] leading-[1.6] text-muted">
-            You sign in with your password only. Registering a passkey on this device adds a second
-            way in — and a faster one.
+            {t("passkeys_none_note")}
           </p>
         </div>
       {:else}
@@ -859,7 +864,7 @@
                 <div class="min-w-0 flex-1 basis-64">
                   <p class="truncate text-[13.5px] font-medium text-ink">{passkeyName(passkey)}</p>
                   <p class="serial mt-0.5 truncate text-[12px] text-muted">
-                    {passkey.rp_id || "Default relying party"} · Registered {formatStamp(passkey.created_at) || passkey.created_at || "—"}
+                    {passkey.rp_id || t("passkey_default_site")} · {t("passkey_date", { date: formatStamp(passkey.created_at) || "—" })}
                   </p>
                 </div>
 
@@ -869,15 +874,15 @@
                   aria-expanded={pendingPasskey === passkey.id}
                   onclick={() => (pendingPasskey = pendingPasskey === passkey.id ? "" : passkey.id)}
                 >
-                  Remove
+                  {t("remove")}
                 </button>
               </div>
 
               {#if pendingPasskey === passkey.id}
                 <div class="pb-4">
                   <BreakSeal
-                    consequence={`Removing “${passkeyName(passkey)}” deletes this passkey from your account. The device or security key it is stored on can no longer sign you in, and it cannot be restored — you would have to register that device again from the start.`}
-                    action="Remove this passkey"
+                    consequence={t("passkey_consequence", { name: passkeyName(passkey) })}
+                    action={t("passkey_remove")}
                     disabled={session.busy}
                     onconfirm={() => void passkeyDelete(passkey.id)}
                   />
@@ -891,16 +896,16 @@
       {#if webauthnReady}
         <div class="mt-8 flex flex-wrap items-end gap-4">
           <div class="min-w-0 flex-1 basis-72">
-            <label class="stamp block" for="passkey-label">Name for this device</label>
+            <label class="stamp block" for="passkey-label">{t("passkey_label")}</label>
             <input
               id="passkey-label"
               class="entry mt-1.5"
-              placeholder="Work laptop"
+              placeholder={t("passkey_label_placeholder")}
               autocomplete="off"
               bind:value={passkeyLabel}
             />
             <p class="mt-1.5 text-[12px] leading-[1.5] text-muted">
-              So you can tell your passkeys apart later.
+              {t("passkey_label_hint")}
             </p>
           </div>
 
@@ -910,36 +915,34 @@
             disabled={session.busy}
             onclick={() => void passkeyRegister()}
           >
-            {session.busy ? "Waiting for your device…" : "Register a passkey"}
+            {session.busy ? t("passkey_waiting") : t("passkey_register")}
           </button>
         </div>
         <p class="mt-4 max-w-[70ch] text-[12.5px] leading-[1.55] text-muted">
-          Your browser will ask you to confirm with the fingerprint reader, face scan, PIN or
-          security key you already use on this device. Turna never sees any of it.
+          {t("passkey_privacy")}
         </p>
       {:else}
         <p class="mt-8 max-w-[70ch] text-[13px] leading-[1.6] text-muted">
-          This browser cannot create passkeys. Open this page in a current version of Chrome, Edge,
-          Firefox or Safari to register one.
+          {t("passkey_unsupported")}
         </p>
       {/if}
     </Section>
 
     {#if patEnabled || issuedSecrets.ownKey}
       <Section
-        title="Personal access keys"
-        note="A static key for your scripts and tools. It acts as you, carries at most your own access, and is checked against the database on every request — revoking it stops access immediately."
+        title={t("keys")}
+        note={t("keys_note")}
       >
         {#snippet aside()}
-          <span class="stamp">{ownKeys.length} on record</span>
+          <span class="stamp">{t("keys_count", { n: ownKeys.length })}</span>
         {/snippet}
 
         {#if issuedSecrets.ownKey}
           <div class="guilloche stamp-in mb-8 border border-seal bg-sheet">
             <div class="hatch flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-seal/40 px-5 py-3">
-              <span class="stamp text-seal">Issued once</span>
+              <span class="stamp text-seal">{t("shown_once")}</span>
               <span class="text-[13px] leading-[1.5] text-ink">
-                This is the only time this key will ever be shown.
+                {t("key_once")}
               </span>
             </div>
 
@@ -950,19 +953,18 @@
                 <button
                   type="button"
                   class="act act-primary"
-                  onclick={() => void copyText(issuedSecrets.ownKey, "Access key")}
+                  onclick={() => void copyText(issuedSecrets.ownKey)}
                 >
                   {@render copyGlyph()}
-                  Copy key
+                  {t("copy")}
                 </button>
                 <button type="button" class="act" onclick={() => (issuedSecrets.ownKey = "")}>
-                  I have stored it
+                  {t("saved")}
                 </button>
               </div>
 
               <p class="mt-4 max-w-[68ch] text-[12.5px] leading-[1.55] text-muted">
-                Only a hash of this key is kept, so it cannot be recovered later. Send it as an
-                <span class="serial">X-API-Key</span> header.
+                {around("key_once_note")[0]}<span class="serial">X-API-Key</span>{around("key_once_note")[1]}
               </p>
             </div>
           </div>
@@ -970,18 +972,17 @@
 
         {#if ownKeysError}
           <div class="border border-dashed border-seal/60 px-6 py-10 text-center" role="alert">
-            <p class="text-[15px] font-semibold text-ink">Your access keys could not be read</p>
+            <p class="text-[15px] font-semibold text-ink">{t("keys_unreadable")}</p>
             <p class="mx-auto mt-2 max-w-[58ch] text-[13px] leading-[1.6] text-muted">{ownKeysError}</p>
             <button type="button" class="act mt-5" disabled={session.busy} onclick={() => void loadOwnKeys()}>
-              Try again
+          {t("try_again")}
             </button>
           </div>
         {:else if ownKeys.length === 0}
           <div class="border border-dashed border-rule px-6 py-10 text-center">
-            <p class="text-[15px] font-semibold text-ink">No access keys issued</p>
+            <p class="text-[15px] font-semibold text-ink">{t("keys_none")}</p>
             <p class="mx-auto mt-2 max-w-[58ch] text-[13px] leading-[1.6] text-muted">
-              An access key lets a script or tool call the API as you, without an interactive
-              sign-in.
+              {t("keys_none_note")}
             </p>
           </div>
         {:else}
@@ -996,9 +997,9 @@
                       <p class="mt-0.5 truncate text-[12px] text-muted">{key.description}</p>
                     {/if}
                     <p class="serial mt-0.5 truncate text-[12px] text-muted">
-                      Issued {formatStamp(key.created_at) || key.created_at || "—"} · Expires
-                      {key.expires_at ? formatStamp(key.expires_at) : "never"} ·
-                      {key.last_used_at ? `Last used ${formatStamp(key.last_used_at)}` : "Never used"}
+                      {t("key_issued_date", { date: formatStamp(key.created_at) || "—" })} ·
+                      {key.expires_at ? t("key_expires_date", { date: formatStamp(key.expires_at) }) : t("key_expires_never")} ·
+                      {key.last_used_at ? t("key_used_date", { date: formatStamp(key.last_used_at) }) : t("key_used_never")}
                     </p>
                   </div>
 
@@ -1010,15 +1011,15 @@
                     aria-expanded={pendingKeyRevoke === key.id}
                     onclick={() => (pendingKeyRevoke = pendingKeyRevoke === key.id ? "" : key.id)}
                   >
-                    Revoke
+                    {t("revoke")}
                   </button>
                 </div>
 
                 {#if pendingKeyRevoke === key.id}
                   <div class="pb-4">
                     <BreakSeal
-                      consequence={`Revoking “${ownKeyLabel(key)}” deletes it permanently. Every script or tool still sending this key is refused on its very next request, and the key cannot be restored — you would have to issue a new one.`}
-                      action="Revoke this key"
+                      consequence={t("key_consequence", { name: ownKeyLabel(key) })}
+                      action={t("key_revoke")}
                       disabled={session.busy}
                       onconfirm={() => void revokeOwnKey(key.id)}
                     />
@@ -1031,43 +1032,43 @@
 
         <div class="mt-8 flex flex-wrap items-end gap-4">
           <div class="min-w-0 flex-1 basis-64">
-            <label class="stamp block" for="own-key-name">Name for this key</label>
+            <label class="stamp block" for="own-key-name">{t("key_label")}</label>
             <input
               id="own-key-name"
               class="entry mt-1.5"
-              placeholder="my-script"
+              placeholder={t("key_label_placeholder")}
               autocomplete="off"
               bind:value={ownKeyName}
             />
             <p class="mt-1.5 text-[12px] leading-[1.5] text-muted">
-              Name it after what will hold it, so you can tell your keys apart later.
+              {t("key_label_hint")}
             </p>
           </div>
 
           <div class="min-w-0 flex-1 basis-64">
-            <span class="stamp block">Account email</span>
-            <p class="serial mt-1.5 break-all text-[13px] text-ink">{profileEmail || "No account email"}</p>
+            <span class="stamp block">{t("key_email")}</span>
+            <p class="serial mt-1.5 break-all text-[13px] text-ink">{profileEmail || t("key_email_none")}</p>
             <p class="mt-1.5 text-[12px] leading-[1.5] text-muted">
-              Your keys use your account email. A key cannot override this identity claim.
+              {t("key_email_hint")}
             </p>
           </div>
 
           <div class="min-w-0 flex-1 basis-64">
-            <label class="stamp block" for="own-key-description">Description</label>
+            <label class="stamp block" for="own-key-description">{t("key_description")}</label>
             <input
               id="own-key-description"
               class="entry mt-1.5"
-              placeholder="Used by my deployment script"
+              placeholder={t("key_description_placeholder")}
               autocomplete="off"
               bind:value={ownKeyDescription}
             />
             <p class="mt-1.5 text-[12px] leading-[1.5] text-muted">
-              Optional note about where this key is used.
+              {t("key_description_hint")}
             </p>
           </div>
 
           <div class="min-w-0 basis-48">
-            <label class="stamp block" for="own-key-expires">Expires in</label>
+            <label class="stamp block" for="own-key-expires">{t("key_expires_in")}</label>
             <input
               id="own-key-expires"
               class="entry serial mt-1.5"
@@ -1083,12 +1084,12 @@
             disabled={session.busy || Boolean(issuedSecrets.ownKey) || !patEnabled}
             onclick={() => void createOwnKey()}
           >
-            {session.busy ? "Issuing…" : "Issue a key"}
+            {session.busy ? t("key_issuing") : t("key_issue")}
           </button>
         </div>
 
         <div class="mt-3 flex flex-wrap gap-2">
-          {#each ownKeyPresets as preset (preset.label)}
+          {#each ownKeyPresets as preset (preset.value)}
             <button
               type="button"
               class="act {ownKeyExpires === preset.value ? 'act-primary' : ''}"

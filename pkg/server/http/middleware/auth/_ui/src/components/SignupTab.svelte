@@ -4,8 +4,10 @@
   import Entry from "./ui/Entry.svelte";
   import Switch from "./ui/Switch.svelte";
   import Seal from "./ui/Seal.svelte";
+  import LanguagePicker from "./ui/LanguagePicker.svelte";
 
   import { messageOf, session } from "../lib/state/session.svelte";
+  import { mailLanguages, mailPath, standardMail } from "../lib/mails";
   import {
     getSettingBool,
     getSettingList,
@@ -16,6 +18,7 @@
     setSettingList,
     setSettingNumber,
     setSettingString,
+    settingRecord,
   } from "../lib/state/settings.svelte";
 
   type EmailPreview = {
@@ -24,32 +27,13 @@
     magic_link?: string;
   };
 
-  const defaultVerifyBody = `{{if .MagicLink}}Click the link to verify your email:
-
-{{.MagicLink}}
-
-Or use this verification code: {{.Code}}{{else}}Your verification code is:
-
-{{.Code}}{{end}}
-
-The code expires in {{.ExpiresIn}}.`;
-
-  const defaultResetBody = `{{if .MagicLink}}Click the link to reset your password:
-
-{{.MagicLink}}
-
-Or use this reset code: {{.Code}}{{else}}Your password reset code is:
-
-{{.Code}}{{end}}
-
-The code expires in {{.ExpiresIn}}.`;
-
   /** The fields both signup mails are rendered with. */
   const signupFields = [
     "{{.Email}}",
     "{{.Name}}",
     "{{.Code}}",
     "{{.MagicLink}}",
+    "{{.ExpiresText}}",
     "{{.ExpiresIn}}",
     "{{.ClientID}}",
     "{{.RedirectURI}}",
@@ -67,6 +51,8 @@ The code expires in {{.ExpiresIn}}.`;
 #   signup_url: https://auth.example.com/auth/oauth2/signup
 #   password_reset_url: https://auth.example.com/auth/oauth2/password-reset`;
 
+  // empty edits the default templates
+  let mailLanguage = $state("");
   let previewKind = $state<"verify" | "reset">("verify");
   let previewEmail = $state("user@example.com");
   let previewCode = $state("123456");
@@ -78,11 +64,8 @@ The code expires in {{.ExpiresIn}}.`;
   const enabled = $derived(getSettingBool("signup", ["enabled"]));
   const emailVerification = $derived(getSettingBool("signup", ["email_verification"], true));
   const passwordReset = $derived(getSettingBool("signup", ["password_reset"]));
-  const codeLifetime = $derived(getSettingString("signup", ["code_lifetime"]));
-  const verifySubject = $derived(getSettingString("signup", ["verify_subject"]));
-  const verifyBody = $derived(getSettingString("signup", ["verify_body_template"]));
-  const resetSubject = $derived(getSettingString("signup", ["reset_subject"]));
-  const resetBody = $derived(getSettingString("signup", ["reset_body_template"]));
+  const verifyBody = $derived(getSettingString("signup", mailPath(mailLanguage, "verify_body_template")));
+  const resetBody = $derived(getSettingString("signup", mailPath(mailLanguage, "reset_body_template")));
 
   /**
    * Self-registration is the one flow on this instance that creates a principal
@@ -116,30 +99,19 @@ The code expires in {{.ExpiresIn}}.`;
     };
   });
 
-  // The signup mails reuse the email preview endpoint: the selected subject and
-  // body are passed as a synthetic email settings payload.
   async function renderPreview() {
     previewBusy = true;
     previewError = "";
-
-    const subject = previewKind === "verify" ? verifySubject : resetSubject;
-    const body = previewKind === "verify" ? verifyBody : resetBody;
-    const fallbackSubject = previewKind === "verify" ? "Verify your email" : "Reset your password";
-    const fallbackBody = previewKind === "verify" ? defaultVerifyBody : defaultResetBody;
 
     try {
       const payload = await session.request<EmailPreview>("email/preview", {
         method: "POST",
         body: JSON.stringify({
-          // A redirect URI makes the preview a link mail, which renders the
-          // magic_link_* templates; give both pairs the template being edited.
-          settings: {
-            subject: subject || fallbackSubject,
-            body_template: body || fallbackBody,
-            magic_link_subject: subject || fallbackSubject,
-            magic_link_body_template: body || fallbackBody,
-            code_lifetime: codeLifetime || "1h",
-          },
+          kind: previewKind,
+          signup: settingRecord("signup"),
+          // only the default language matters for these mails
+          settings: { language: getSettingString("email", ["language"]) },
+          lang: mailLanguage,
           email: previewEmail.trim(),
           code: previewCode.trim(),
           redirect_uri: previewRedirectURI.trim(),
@@ -264,15 +236,30 @@ The code expires in {{.ExpiresIn}}.`;
   </Section>
 
   <Section
+    title="Mail language"
+    note="Mails follow the language of the account, then the one of the login page. The built-in texts exist in every language listed here."
+  >
+    <div class="max-w-[24rem]">
+      <LanguagePicker
+        label="Edit and preview"
+        languages={mailLanguages("signup")}
+        empty="Default"
+        hint="A changed default mail is sent in every language that has no text of its own here."
+        bind:value={mailLanguage}
+      />
+    </div>
+  </Section>
+
+  <Section
     title="Verification mail"
     note="Leave the body empty to send the built-in text. Anything you write here is a Go text/template rendered per recipient."
   >
     <Entry
       label="Subject"
-      placeholder="Verify your email"
+      placeholder={standardMail("verify_subject", mailLanguage)}
       bind:value={
-        () => getSettingString("signup", ["verify_subject"]),
-        (v) => setSettingString("signup", ["verify_subject"], v)
+        () => getSettingString("signup", mailPath(mailLanguage, "verify_subject")),
+        (v) => setSettingString("signup", mailPath(mailLanguage, "verify_subject"), v)
       }
     />
 
@@ -295,7 +282,7 @@ The code expires in {{.ExpiresIn}}.`;
         placeholder="empty = built-in template"
         aria-label="Verification mail body template"
         value={verifyBody}
-        oninput={(e) => setSettingString("signup", ["verify_body_template"], e.currentTarget.value)}
+        oninput={(e) => setSettingString("signup", mailPath(mailLanguage, "verify_body_template"), e.currentTarget.value)}
       ></textarea>
 
       <div class="mt-3 flex flex-wrap gap-2">
@@ -303,7 +290,7 @@ The code expires in {{.ExpiresIn}}.`;
           type="button"
           class="act"
           disabled={session.busy}
-          onclick={() => setSettingString("signup", ["verify_body_template"], defaultVerifyBody)}
+          onclick={() => setSettingString("signup", mailPath(mailLanguage, "verify_body_template"), standardMail("verify_body", mailLanguage))}
         >
           Load the standard text
         </button>
@@ -311,7 +298,7 @@ The code expires in {{.ExpiresIn}}.`;
           type="button"
           class="act"
           disabled={session.busy}
-          onclick={() => setSettingString("signup", ["verify_body_template"], "")}
+          onclick={() => setSettingString("signup", mailPath(mailLanguage, "verify_body_template"), "")}
         >
           Clear to built-in
         </button>
@@ -331,10 +318,10 @@ The code expires in {{.ExpiresIn}}.`;
   >
     <Entry
       label="Subject"
-      placeholder="Reset your password"
+      placeholder={standardMail("reset_subject", mailLanguage)}
       bind:value={
-        () => getSettingString("signup", ["reset_subject"]),
-        (v) => setSettingString("signup", ["reset_subject"], v)
+        () => getSettingString("signup", mailPath(mailLanguage, "reset_subject")),
+        (v) => setSettingString("signup", mailPath(mailLanguage, "reset_subject"), v)
       }
     />
 
@@ -357,7 +344,7 @@ The code expires in {{.ExpiresIn}}.`;
         placeholder="empty = built-in template"
         aria-label="Password reset mail body template"
         value={resetBody}
-        oninput={(e) => setSettingString("signup", ["reset_body_template"], e.currentTarget.value)}
+        oninput={(e) => setSettingString("signup", mailPath(mailLanguage, "reset_body_template"), e.currentTarget.value)}
       ></textarea>
 
       <div class="mt-3 flex flex-wrap gap-2">
@@ -365,7 +352,7 @@ The code expires in {{.ExpiresIn}}.`;
           type="button"
           class="act"
           disabled={session.busy}
-          onclick={() => setSettingString("signup", ["reset_body_template"], defaultResetBody)}
+          onclick={() => setSettingString("signup", mailPath(mailLanguage, "reset_body_template"), standardMail("reset_body", mailLanguage))}
         >
           Load the standard text
         </button>
@@ -373,7 +360,7 @@ The code expires in {{.ExpiresIn}}.`;
           type="button"
           class="act"
           disabled={session.busy}
-          onclick={() => setSettingString("signup", ["reset_body_template"], "")}
+          onclick={() => setSettingString("signup", mailPath(mailLanguage, "reset_body_template"), "")}
         >
           Clear to built-in
         </button>

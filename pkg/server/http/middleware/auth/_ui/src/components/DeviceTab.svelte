@@ -5,7 +5,8 @@
   import Section from "./ui/Section.svelte";
   import Seal from "./ui/Seal.svelte";
   import Serial from "./ui/Serial.svelte";
-  import { docket, messageOf, session, statusOf } from "../lib/state/session.svelte";
+  import { docket, session, statusOf } from "../lib/state/session.svelte";
+  import { around, errorOf, t } from "../lib/state/i18n.svelte";
   import { route } from "../lib/state/route.svelte";
   import { normalizeDeviceCode as normalize, deviceLookupCurrent } from "../lib/device-code";
 
@@ -36,6 +37,9 @@
   );
 
   const pending = $derived(info?.status === "pending");
+  const statusText = $derived(
+    info?.status === "approved" ? t("allowed") : info?.status === "denied" ? t("denied") : info?.status,
+  );
 
   async function lookup() {
     if (!complete || busy) return;
@@ -55,7 +59,8 @@
     } catch (err) {
       if (!deviceLookupCurrent(code, userCode)) return;
       notFound = statusOf(err) === 404;
-      docket.reject(messageOf(err, "That code was not found"));
+      // a missing code is explained under the field
+      if (!notFound) docket.reject(errorOf(err));
     } finally {
       working = "";
     }
@@ -77,7 +82,7 @@
       lookedUp = "";
       userCode = "";
     } catch (err) {
-      docket.reject(messageOf(err, "The device could not be answered"));
+      docket.reject(errorOf(err));
     } finally {
       working = "";
     }
@@ -102,11 +107,11 @@
 </script>
 
 <Instrument
-  title="Approve a device"
-  note="A device — a terminal, a television, something without a keyboard worth using — showed you a short code and sent you here. Approving signs that device in as your account, with the access listed below."
+  title={t("device_title")}
+  note={t("device_note")}
 >
   {#snippet custody()}
-    <span class="stamp">Device authorization · RFC 8628</span>
+    <span class="stamp">{t("device_protocol")} · RFC 8628</span>
     <span class="serial stamp-raw">{session.apiBase}/device</span>
   {/snippet}
 
@@ -114,19 +119,19 @@
     <div class="max-w-[70ch] border border-rule bg-sheet px-6 py-10">
       <Seal state={settled === "approve" ? "endorsed" : "void"} size={15} />
       <p class="mt-4 text-[1.35rem] font-bold leading-[1.2] tracking-[-0.02em] text-ink">
-        {settled === "approve" ? "The device is signed in" : "The device was refused"}
+        {settled === "approve" ? t("device_approved") : t("device_denied")}
       </p>
       <p class="mt-2.5 max-w-[56ch] text-[13.5px] leading-[1.6] text-muted">
         {settled === "approve"
-          ? "Go back to the device — it should continue on its own within a few seconds. You can close this page."
-          : "Nothing was granted and no token was issued. If you did not start this yourself, no further action is needed."}
+          ? t("device_approved_note")
+          : t("device_denied_note")}
       </p>
-      <button type="button" class="act mt-7" onclick={again}>Enter another code</button>
+      <button type="button" class="act mt-7" onclick={again}>{t("device_again")}</button>
     </div>
   {:else}
-    <Section title="Your code" first>
+    <Section title={t("device_code_title")} first>
       <div class="max-w-[26rem]">
-        <label class="stamp block" for="device-user-code">The code shown on the device</label>
+        <label class="stamp block" for="device-user-code">{t("device_code_label")}</label>
         <input
           id="device-user-code"
           class="entry serial mt-3 text-[2.25rem] leading-[1.2] tracking-[0.18em] uppercase"
@@ -154,12 +159,11 @@
 
         {#if notFound}
           <p id="device-user-code-hint" class="mt-2.5 text-[13px] leading-[1.55] text-seal">
-            No pending request carries that code. Codes expire after a few minutes and each one can
-            be used once — read it off the device again, or start the sign-in there a second time.
+            {t("device_not_found")}
           </p>
         {:else}
           <p id="device-user-code-hint" class="mt-2.5 text-[13px] leading-[1.55] text-muted">
-            Eight characters, with or without the dash. Nothing is granted by looking it up.
+            {t("device_code_hint")}
           </p>
         {/if}
 
@@ -169,30 +173,29 @@
           disabled={!complete || busy}
           onclick={() => void lookup()}
         >
-          {working === "lookup" ? "Looking up…" : "Look up this code"}
+          {working === "lookup" ? t("device_looking_up") : t("device_lookup")}
         </button>
       </div>
     </Section>
 
     {#if info}
-      <Section title="What is asking">
+      <Section title={t("device_asking")}>
         {#snippet aside()}
           <Seal
             state={pending ? "held" : "void"}
-            label={pending ? "Awaiting you" : "Already handled"}
+            label={pending ? t("device_awaiting") : t("device_handled")}
           />
         {/snippet}
 
         <div class="max-w-[70ch]">
           <Serial value={info.client_id} size="md" />
-          <p class="stamp mt-2">Client</p>
+          <p class="stamp mt-2">{t("device_client")}</p>
 
           <div class="mt-8">
-            <p class="stamp">Access requested</p>
+            <p class="stamp">{t("device_access")}</p>
             {#if scopes.length === 0}
               <p class="mt-3 max-w-[62ch] text-[13px] leading-[1.6] text-muted">
-                No scopes were named. The device receives a token that identifies you and nothing
-                further.
+                {t("device_no_scopes")}
               </p>
             {:else}
               <ul class="mt-3">
@@ -207,8 +210,7 @@
 
           {#if pending}
             <p class="mt-8 max-w-[62ch] text-[13px] leading-[1.6] text-muted">
-              Approve only if you started this yourself on that device. Approving signs it in as you;
-              refusing costs nothing and can be repeated.
+              {t("device_warning")}
             </p>
 
             <div class="mt-6 flex flex-wrap gap-3">
@@ -218,7 +220,7 @@
                 disabled={busy}
                 onclick={() => void decide("approve")}
               >
-                {working === "approve" ? "Approving…" : "Approve this device"}
+                {working === "approve" ? t("device_approving") : t("device_approve")}
               </button>
               <button
                 type="button"
@@ -226,14 +228,12 @@
                 disabled={busy}
                 onclick={() => void decide("deny")}
               >
-                {working === "deny" ? "Refusing…" : "Refuse"}
+                {working === "deny" ? t("device_refusing") : t("device_refuse")}
               </button>
             </div>
           {:else}
             <p class="mt-8 max-w-[62ch] text-[13px] leading-[1.6] text-muted">
-              This code has already been answered — it now stands as
-              <span class="serial text-ink">{info.status}</span>. Start the sign-in again on the
-              device to get a fresh code.
+              {around("device_answered")[0]}<span class="text-ink">{statusText}</span>{around("device_answered")[1]}
             </p>
           {/if}
         </div>

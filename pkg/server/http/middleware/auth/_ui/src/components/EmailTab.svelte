@@ -4,9 +4,11 @@
   import Entry from "./ui/Entry.svelte";
   import Switch from "./ui/Switch.svelte";
   import Seal from "./ui/Seal.svelte";
+  import LanguagePicker from "./ui/LanguagePicker.svelte";
 
   import type { AnyRecord } from "../lib/api";
   import { messageOf, session } from "../lib/state/session.svelte";
+  import { mailLanguages, mailPath, standardMail } from "../lib/mails";
   import {
     getSettingBool,
     getSettingNumber,
@@ -25,16 +27,11 @@
     data?: AnyRecord;
   };
 
-  const defaultCodeBodyTemplate = `Your one-time login code is:
-
-{{.Code}}
-
-The code expires in {{.ExpiresIn}}.`;
-
   /** Exactly the fields buildEmailMessage exposes to the code mail template. */
   const codeFields = [
     "{{.Email}}",
     "{{.Code}}",
+    "{{.ExpiresText}}",
     "{{.ExpiresIn}}",
     "{{.ClientID}}",
     "{{.RedirectURI}}",
@@ -42,6 +39,8 @@ The code expires in {{.ExpiresIn}}.`;
     "{{.UserAlias}}",
   ];
 
+  // empty edits the default templates
+  let mailLanguage = $state("");
   let previewEmail = $state("user@example.com");
   let previewCode = $state("123456");
   let previewClientID = $state("ui");
@@ -56,7 +55,7 @@ The code expires in {{.ExpiresIn}}.`;
   const codeHeld = $derived(getSettingBool("email", ["disabled"]));
   const magicLink = $derived(getSettingBool("email", ["magic_link"], true));
   const noAuth = $derived(getSettingBool("email", ["smtp", "no_auth"]));
-  const bodyTemplate = $derived(getSettingString("email", ["body_template"]));
+  const bodyTemplate = $derived(getSettingString("email", mailPath(mailLanguage, "body_template")));
 
   /**
    * Without a relay host nothing can leave this instance, so the whole email
@@ -109,6 +108,7 @@ The code expires in {{.ExpiresIn}}.`;
           email: previewEmail.trim(),
           code: previewCode.trim(),
           client_id: previewClientID.trim(),
+          lang: mailLanguage,
         }),
       });
 
@@ -174,6 +174,17 @@ The code expires in {{.ExpiresIn}}.`;
         bind:value={
           () => getSettingString("email", ["code_lifetime"]),
           (v) => setSettingString("email", ["code_lifetime"], v)
+        }
+      />
+
+      <LanguagePicker
+        label="Default mail language"
+        languages={mailLanguages("email")}
+        empty="English (en)"
+        hint="For all mails, signup included, when neither the account nor the request names a language."
+        bind:value={
+          () => getSettingString("email", ["language"]),
+          (v) => setSettingString("email", ["language"], v)
         }
       />
 
@@ -288,12 +299,22 @@ The code expires in {{.ExpiresIn}}.`;
     title="Code mail"
     note="Leave the body empty to send the built-in text. Anything you write here is a Go text/template rendered per recipient."
   >
+    <div class="mb-7 max-w-[24rem]">
+      <LanguagePicker
+        label="Language"
+        languages={mailLanguages("email")}
+        empty="Default"
+        hint="A changed default mail is sent in every language that has no text of its own here."
+        bind:value={mailLanguage}
+      />
+    </div>
+
     <Entry
       label="Subject"
-      placeholder="Your login code"
+      placeholder={standardMail("code_subject", mailLanguage)}
       bind:value={
-        () => getSettingString("email", ["subject"]),
-        (v) => setSettingString("email", ["subject"], v)
+        () => getSettingString("email", mailPath(mailLanguage, "subject")),
+        (v) => setSettingString("email", mailPath(mailLanguage, "subject"), v)
       }
     />
 
@@ -316,7 +337,7 @@ The code expires in {{.ExpiresIn}}.`;
         placeholder="empty = built-in code body"
         aria-label="Code mail body template"
         value={bodyTemplate}
-        oninput={(e) => setSettingString("email", ["body_template"], e.currentTarget.value)}
+        oninput={(e) => setSettingString("email", mailPath(mailLanguage, "body_template"), e.currentTarget.value)}
       ></textarea>
 
       <div class="mt-3 flex flex-wrap gap-2">
@@ -324,7 +345,7 @@ The code expires in {{.ExpiresIn}}.`;
           type="button"
           class="act"
           disabled={session.busy}
-          onclick={() => setSettingString("email", ["body_template"], defaultCodeBodyTemplate)}
+          onclick={() => setSettingString("email", mailPath(mailLanguage, "body_template"), standardMail("code_body", mailLanguage))}
         >
           Load the standard text
         </button>
@@ -332,7 +353,7 @@ The code expires in {{.ExpiresIn}}.`;
           type="button"
           class="act"
           disabled={session.busy}
-          onclick={() => setSettingString("email", ["body_template"], "")}
+          onclick={() => setSettingString("email", mailPath(mailLanguage, "body_template"), "")}
         >
           Clear to built-in
         </button>

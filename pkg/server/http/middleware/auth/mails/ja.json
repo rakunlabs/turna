@@ -1,0 +1,12 @@
+{
+  "hours": "{n} 時間",
+  "minutes": "{n} 分",
+  "code_subject": "ログインコード",
+  "code_body": "1 回限りのログインコード：\n\n{{.Code}}\n\nコードの有効期間は {{.ExpiresText}}です。",
+  "magic_subject": "ログインリンク",
+  "magic_body": "次のリンクをクリックしてログインしてください：\n\n{{.MagicLink}}\n\nまたは、次の 1 回限りのコードを使用してください：{{.Code}}\n\nリンクの有効期間は {{.ExpiresText}}です。",
+  "verify_subject": "メールアドレスの確認",
+  "verify_body": "{{if .MagicLink}}次のリンクをクリックしてメールアドレスを確認してください：\n\n{{.MagicLink}}\n\nまたは、次の確認コードを使用してください：{{.Code}}{{else}}確認コード：\n\n{{.Code}}{{end}}\n\nコードの有効期間は {{.ExpiresText}}です。",
+  "reset_subject": "パスワードの再設定",
+  "reset_body": "{{if .MagicLink}}次のリンクをクリックしてパスワードを再設定してください：\n\n{{.MagicLink}}\n\nまたは、次の再設定コードを使用してください：{{.Code}}{{else}}パスワードの再設定コード：\n\n{{.Code}}{{end}}\n\nコードの有効期間は {{.ExpiresText}}です。"
+}

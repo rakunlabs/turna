@@ -1,0 +1,12 @@
+{
+  "hours": "{n}시간",
+  "minutes": "{n}분",
+  "code_subject": "로그인 코드",
+  "code_body": "일회용 로그인 코드:\n\n{{.Code}}\n\n코드 유효 시간: {{.ExpiresText}}",
+  "magic_subject": "로그인 링크",
+  "magic_body": "링크를 클릭하여 로그인하세요:\n\n{{.MagicLink}}\n\n또는 다음 일회용 코드를 사용하세요: {{.Code}}\n\n링크 유효 시간: {{.ExpiresText}}",
+  "verify_subject": "이메일 주소를 인증하세요",
+  "verify_body": "{{if .MagicLink}}링크를 클릭하여 이메일 주소를 인증하세요:\n\n{{.MagicLink}}\n\n또는 다음 인증 코드를 사용하세요: {{.Code}}{{else}}인증 코드:\n\n{{.Code}}{{end}}\n\n코드 유효 시간: {{.ExpiresText}}",
+  "reset_subject": "비밀번호를 재설정하세요",
+  "reset_body": "{{if .MagicLink}}링크를 클릭하여 비밀번호를 재설정하세요:\n\n{{.MagicLink}}\n\n또는 다음 재설정 코드를 사용하세요: {{.Code}}{{else}}비밀번호 재설정 코드:\n\n{{.Code}}{{end}}\n\n코드 유효 시간: {{.ExpiresText}}"
+}

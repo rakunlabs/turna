@@ -1,0 +1,12 @@
+{
+  "hours": "{n} 小時",
+  "minutes": "{n} 分鐘",
+  "code_subject": "您的登入驗證碼",
+  "code_body": "您的一次性登入驗證碼是：\n\n{{.Code}}\n\n驗證碼有效時間為 {{.ExpiresText}}。",
+  "magic_subject": "您的登入連結",
+  "magic_body": "點選連結即可登入：\n\n{{.MagicLink}}\n\n或使用此一次性驗證碼：{{.Code}}\n\n連結有效時間為 {{.ExpiresText}}。",
+  "verify_subject": "驗證您的電子郵件",
+  "verify_body": "{{if .MagicLink}}點選連結以驗證您的電子郵件：\n\n{{.MagicLink}}\n\n或使用此驗證碼：{{.Code}}{{else}}您的驗證碼是：\n\n{{.Code}}{{end}}\n\n驗證碼有效時間為 {{.ExpiresText}}。",
+  "reset_subject": "重設您的密碼",
+  "reset_body": "{{if .MagicLink}}點選連結以重設您的密碼：\n\n{{.MagicLink}}\n\n或使用此重設驗證碼：{{.Code}}{{else}}您的密碼重設驗證碼是：\n\n{{.Code}}{{end}}\n\n驗證碼有效時間為 {{.ExpiresText}}。"
+}

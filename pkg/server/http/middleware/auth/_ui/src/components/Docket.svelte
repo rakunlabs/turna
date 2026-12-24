@@ -1,5 +1,6 @@
 <script lang="ts">
   import { docket } from "../lib/state/session.svelte";
+  import { t } from "../lib/state/i18n.svelte";
 
   /**
    * The docket records what the console just did. A commit clears itself; a
@@ -18,13 +19,13 @@
       role={entry.kind === "rejected" ? "alert" : "status"}
     >
       <span class="stamp mt-[3px] shrink-0 {entry.kind === 'rejected' ? 'text-seal' : 'text-endorsed'}">
-        {entry.kind === "rejected" ? "Rejected" : "Committed"}
+        {entry.kind === "rejected" ? t("docket_rejected") : t("docket_committed")}
       </span>
       <span class="min-w-0 flex-1 break-words text-[13px] leading-[1.5] text-ink">{entry.text}</span>
       <button
         type="button"
         class="act-quiet -mr-1 -mt-1 shrink-0 border-0 bg-transparent p-1 text-muted hover:text-ink"
-        aria-label="Dismiss"
+        aria-label={t("dismiss")}
         onclick={() => docket.dismiss(entry.id)}
       >
         <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" fill="none">

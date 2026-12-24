@@ -102,6 +102,7 @@ export type Capabilities = {
   admin_permission_configured: boolean;
   allow_missing_x_user: boolean;
   x_user?: string;
+  locale?: string;
   authorization_error?: string;
 };
 

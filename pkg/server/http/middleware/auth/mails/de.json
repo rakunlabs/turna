@@ -1,0 +1,12 @@
+{
+  "hours": "{n} Std.",
+  "minutes": "{n} Min.",
+  "code_subject": "Ihr Anmeldecode",
+  "code_body": "Ihr einmaliger Anmeldecode lautet:\n\n{{.Code}}\n\nGültigkeitsdauer des Codes: {{.ExpiresText}}",
+  "magic_subject": "Ihr Anmeldelink",
+  "magic_body": "Klicken Sie auf den Link, um sich anzumelden:\n\n{{.MagicLink}}\n\nOder verwenden Sie diesen Einmalcode: {{.Code}}\n\nGültigkeitsdauer des Links: {{.ExpiresText}}",
+  "verify_subject": "Bestätigen Sie Ihre E-Mail-Adresse",
+  "verify_body": "{{if .MagicLink}}Klicken Sie auf den Link, um Ihre E-Mail-Adresse zu bestätigen:\n\n{{.MagicLink}}\n\nOder verwenden Sie diesen Bestätigungscode: {{.Code}}{{else}}Ihr Bestätigungscode lautet:\n\n{{.Code}}{{end}}\n\nGültigkeitsdauer des Codes: {{.ExpiresText}}",
+  "reset_subject": "Setzen Sie Ihr Passwort zurück",
+  "reset_body": "{{if .MagicLink}}Klicken Sie auf den Link, um Ihr Passwort zurückzusetzen:\n\n{{.MagicLink}}\n\nOder verwenden Sie diesen Code: {{.Code}}{{else}}Ihr Code zum Zurücksetzen des Passworts lautet:\n\n{{.Code}}{{end}}\n\nGültigkeitsdauer des Codes: {{.ExpiresText}}"
+}

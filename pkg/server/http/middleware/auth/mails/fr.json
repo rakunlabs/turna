@@ -1,0 +1,12 @@
+{
+  "hours": "{n} h",
+  "minutes": "{n} min",
+  "code_subject": "Votre code de connexion",
+  "code_body": "Votre code de connexion à usage unique est :\n\n{{.Code}}\n\nLe code expire dans {{.ExpiresText}}.",
+  "magic_subject": "Votre lien de connexion",
+  "magic_body": "Cliquez sur le lien pour vous connecter :\n\n{{.MagicLink}}\n\nOu utilisez ce code à usage unique : {{.Code}}\n\nLe lien expire dans {{.ExpiresText}}.",
+  "verify_subject": "Vérifiez votre adresse e-mail",
+  "verify_body": "{{if .MagicLink}}Cliquez sur le lien pour vérifier votre adresse e-mail :\n\n{{.MagicLink}}\n\nOu utilisez ce code de vérification : {{.Code}}{{else}}Votre code de vérification est :\n\n{{.Code}}{{end}}\n\nLe code expire dans {{.ExpiresText}}.",
+  "reset_subject": "Réinitialisez votre mot de passe",
+  "reset_body": "{{if .MagicLink}}Cliquez sur le lien pour réinitialiser votre mot de passe :\n\n{{.MagicLink}}\n\nOu utilisez ce code de réinitialisation : {{.Code}}{{else}}Votre code de réinitialisation du mot de passe est :\n\n{{.Code}}{{end}}\n\nLe code expire dans {{.ExpiresText}}."
+}

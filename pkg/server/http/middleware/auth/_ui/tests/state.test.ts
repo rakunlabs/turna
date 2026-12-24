@@ -9,6 +9,7 @@ import { settings } from "../src/lib/state/settings.svelte";
 import { registry } from "../src/lib/state/registry.svelte";
 import { editor } from "../src/lib/state/editor.svelte";
 import { docket, errorTextOf, session } from "../src/lib/state/session.svelte";
+import { matchLanguage, uiLanguages } from "../src/lib/state/i18n.svelte";
 import { FormFixture } from "./form-fixture.svelte";
 import { runMutation } from "../src/lib/mutation";
 import { issuedSecrets } from "../src/lib/state/issued-secrets.svelte";
@@ -501,4 +502,23 @@ test("API key preconditions use their numeric revision namespace",()=>{
   assert.deepEqual(apiKeyRevisionHeaders(3),{"If-Match":'"keyrev-3"'});
   assert.deepEqual(apiKeyRevisionHeaders(undefined),{});
   assert.deepEqual(apiKeyRevisionHeaders(NaN),{});
+});
+
+test("clearing a user's language removes the stored detail", async () => {
+  const stored = { id: "user", alias: ["user"], local: true, details: { name: "User", locale: "tr", password_set: true } };
+  globalThis.fetch = async () => new Response(JSON.stringify({ payload: stored }));
+  await editor.load("users", "user");
+  editor.setPathValue(["details", "locale"], "de");
+  assert.deepEqual(userPatch(stored, editor.record()), { details_patch: { locale: "de" } });
+  editor.setPathValue(["details", "locale"], undefined);
+  assert.deepEqual(userPatch(stored, editor.record()), { details_patch: { locale: null } });
+});
+
+test("account page languages match regions and scripts", () => {
+  assert.ok(uiLanguages.includes("en"));
+  assert.equal(matchLanguage("tr-TR"), "tr");
+  assert.equal(matchLanguage("zh-HK"), "zh-TW");
+  assert.equal(matchLanguage("pt-PT"), "pt-BR");
+  assert.equal(matchLanguage("ar"), undefined);
+  assert.equal(matchLanguage("not a tag"), undefined);
 });
