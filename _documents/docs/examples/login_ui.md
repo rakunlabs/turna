@@ -116,6 +116,8 @@ The first match wins:
 4. The languages of the browser; `tr-TR` matches `tr`
 5. `lang`, or the first of `languages` when `lang` is not set and `en` is not listed
 
+Set `disable_language_switch: true` to hide the menu. The page then follows the URL and the browser only.
+
 ### Change texts or add a language
 
 `translations` changes single texts of a language. The title and subtitle can also differ per language. A language that is not built in is added the same way; texts you leave out are shown in English.
@@ -304,6 +306,7 @@ The markup is in [`testdata/login_ui/custom/index.html`](https://github.com/raku
 | `subtitle` | | Text under the title of the sign-in form. |
 | `lang` | `en` | Language of the page, or the fallback when `languages` is set. |
 | `languages` | | Languages a visitor can use; `"*"` adds all. |
+| `disable_language_switch` | `false` | Hide the language menu and ignore a language chosen in it before. |
 | `translations` | | `name`, `title`, `subtitle` and `texts` by language tag. |
 | `texts` | | Replaced texts of `lang` by key. |
 | `links` | | List of `text` and `url` at the bottom of the card. |

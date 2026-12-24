@@ -70,6 +70,9 @@ type UI struct {
 	// Languages a visitor can use, `*` adds every built-in language. Empty
 	// keeps the page in Lang.
 	Languages []string `cfg:"languages"`
+	// DisableLanguageSwitch hides the language menu and ignores a language
+	// chosen in it before; the page still follows the URL and the browser.
+	DisableLanguageSwitch bool `cfg:"disable_language_switch"`
 	// Translations by language tag.
 	Translations map[string]Translation `cfg:"translations"`
 	// Texts overrides page texts of Lang by key.
@@ -101,6 +104,7 @@ type uiPageConfig struct {
 
 	Lang         string                 `json:"lang"`
 	Languages    []string               `json:"languages"`
+	LanguageLock bool                   `json:"language_lock,omitempty"`
 	Translations map[string]Translation `json:"translations,omitempty"`
 }
 
@@ -186,6 +190,7 @@ func (m *Login) customizeIndex(index []byte) ([]byte, error) {
 
 		Lang:         lang,
 		Languages:    languages,
+		LanguageLock: u.DisableLanguageSwitch,
 		Translations: translations,
 	})
 	if err != nil {

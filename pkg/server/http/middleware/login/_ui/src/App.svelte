@@ -451,7 +451,7 @@
         ? "login-card relative bg-surface px-5 py-5 text-ink"
         : "login-card relative border-y border-divider bg-surface px-5 py-5 text-ink shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_-12px_rgb(0_0_0/0.12)] sm:rounded-lg sm:border sm:px-6 sm:py-6"}
     >
-      {#if languages.length > 1}
+      {#if languages.length > 1 && !ui.language_lock}
         <LanguageSelect
           {languages}
           value={$language}

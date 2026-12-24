@@ -18,6 +18,8 @@ export type UIConfig = {
   links?: { text: string; url: string }[];
   lang: string;
   languages: string[];
+  /** Hide the language menu and ignore an earlier choice. */
+  language_lock?: boolean;
   translations?: Record<string, Translation>;
 };
 
@@ -89,7 +91,7 @@ const detectLanguage = (): string => {
   const params = new URLSearchParams(window.location.search);
   let stored: string | null = null;
   try {
-    stored = localStorage.getItem(languageKey);
+    if (!ui.language_lock) stored = localStorage.getItem(languageKey);
   } catch {
     // storage unavailable
   }
