@@ -16,3 +16,6 @@ overrides:
   # GHSA for minimatch globparts amplification, fixed in 11.0.1; 11.0.10 fixes GHSA-3924-r96c-gp9w.
   'minimatch@>=7.0.0 <11.0.10': ^11.0.10
   'semver@>=7.0.0 <7.8.6': ^7.8.6
+  # Also pulled in by swagger-client.
+  'axios@<1.22.0': ^1.22.0
+  'postcss-selector-parser@>=7.0.0 <7.1.8': ^7.1.8
