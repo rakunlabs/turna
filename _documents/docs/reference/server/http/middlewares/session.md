@@ -133,7 +133,11 @@ Every login issues a new session ID and deletes the record of the previous one, 
 
 ## Failure Handling
 
-The session is deleted only when it is definitely invalid: the provider rejects the refresh token (`400`/`401`/`403`, e.g. `invalid_grant`), or the stored token cannot be parsed. Transient failures (Redis errors, provider timeouts or `5xx`) keep the session and answer `503 Service Unavailable` with `Retry-After: 1`; the next request retries. This matters when several applications validate against the same Redis: a short outage no longer logs users out everywhere.
+The session is deleted only when it is definitely invalid: the provider rejects the refresh token (`400`/`401`/`403`, e.g. `invalid_grant`), or the stored token cannot be parsed. Transient failures (Redis errors, provider timeouts or `5xx`) keep the session and answer `503 Service Unavailable` with `Retry-After: 1`; the next request retries. The same applies while a `provider_source` or its signing keys cannot be loaded. This matters when several applications validate against the same Redis: a short outage no longer logs users out everywhere.
+
+A token signed by an unknown key fetches the provider's JWK Set again (at most every 10 seconds). If the key is still unknown the middleware refreshes the token, so the provider decides whether the session is valid.
+
+Refresh responses may omit `refresh_token`, `scope` and `id_token`; the stored values are kept.
 
 When a refresh fails because another request, replica or application already rotated the token, the middleware re-reads the session and continues with the stored token.
 
@@ -410,7 +414,7 @@ Every access token, from the `Authorization` header or from the session cookie, 
 | `typ` | must be `Bearer` | `Refresh` and `ID` are rejected |
 | `iss` | `issuer` list if set, else the auth instance's own issuer on any public host | `issuer` list if set, else not checked |
 | `aud` | `audience` list if set, else must contain `turna-auth` | `audience` list if set, else `aud` must contain `oauth2.client_id` or the token must be issued to it (`azp`, `client_id`, `cid` or `appid`) |
-| Revocation | `check_revocation: true` rejects tokens revoked through `/oauth2/revoke` or logout (by `jti` and `sid`) | not available |
+| Revocation | `check_revocation: true` rejects tokens revoked through `/oauth2/revoke` or logout (by `jti` and `sid`) and tokens signed in before a password change | not available |
 
 ```yaml
 provider:
@@ -434,11 +438,31 @@ provider:
 | --- | --- | --- |
 | `issuer` | empty | Accepted `iss` values. Set it for remote providers. |
 | `audience` | empty | Accepted `aud` values; one must be present. |
-| `skip_audience_check` | `false` | Disable the audience check. Use it only when the provider issues tokens without a usable audience. |
+| `skip_audience_check` | `false` | Disable the audience check. Use it only when the provider issues tokens without a usable audience, see [Skipping the audience check](#skipping-the-audience-check). |
 | `check_revocation` | `false` | Check the revocation list of the in-process auth middleware on every request. A store failure answers `503` with `Retry-After`. |
 
 ::: warning Breaking change
 Before this check, any token signed by a configured provider key was accepted, including tokens that provider issued to other applications. Remote providers now need a matching `oauth2.client_id` or `audience`; a provider without either logs a warning at startup and rejects every bearer token.
+:::
+
+#### Skipping the audience check
+
+When valid tokens are rejected with `token audience is not accepted` (logged at debug level for bearer tokens), look at the `aud` claim of the token first and list its value in `audience`. Only when the tokens carry no usable audience, turn the check off for that provider:
+
+```yaml
+provider:
+  legacy:
+    oauth2:
+      client_id: app
+      cert_url: https://idp.example.com/certs
+    issuer: ["https://idp.example.com"]
+    skip_audience_check: true
+```
+
+It takes precedence over `audience`. Signature, lifetime, `typ`, `issuer` and `check_revocation` are still checked.
+
+::: warning
+Without the audience check, tokens the same provider issued to **other applications** are accepted too. Set `issuer`, and do not use it with a shared or public identity provider such as Google, where anyone can obtain a token.
 :::
 
 ### Redirect vs 401 challenge

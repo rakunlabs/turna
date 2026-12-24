@@ -25,6 +25,11 @@ func IsRefreshNeed(accessToken string) (bool, error) {
 		return false, err
 	}
 
+	// without exp there is nothing to renew; validation rejects the token
+	if v == nil {
+		return false, nil
+	}
+
 	return v.Before(time.Now().Add(DefaultExpireDuration)), nil
 }
 

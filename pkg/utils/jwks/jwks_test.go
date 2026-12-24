@@ -314,3 +314,31 @@ func TestRefreshErrorHandler(t *testing.T) {
 		t.Fatalf("key lost after failed refresh: %v", err)
 	}
 }
+
+func TestRefreshIfOlder(t *testing.T) {
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var keys atomic.Value
+	keys.Store([]map[string]any{rsaJWK(t, "old", &rsaKey.PublicKey, "RS256")})
+
+	j, err := Get(serveJWKS(t, &keys).URL, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	keys.Store([]map[string]any{rsaJWK(t, "new", &rsaKey.PublicKey, "RS256")})
+	token := &jwt.Token{Header: map[string]any{"kid": "new"}}
+
+	j.RefreshIfOlder(time.Hour)
+	if _, err := j.Keyfunc(token); !errors.Is(err, ErrKIDNotFound) {
+		t.Fatalf("interval not respected: %v", err)
+	}
+
+	j.RefreshIfOlder(0)
+	if _, err := j.Keyfunc(token); err != nil {
+		t.Fatalf("rotated key not loaded: %v", err)
+	}
+}

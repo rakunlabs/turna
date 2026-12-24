@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -50,6 +51,13 @@ type JWKS struct {
 	url    string
 	client *http.Client
 	cancel context.CancelFunc
+	// ctx is the lifetime given in Options.
+	ctx     context.Context
+	onError func(err error)
+
+	// fetchM serializes on-demand fetches; lastFetch is the last attempt.
+	fetchM    sync.Mutex
+	lastFetch atomic.Int64
 
 	mu   sync.RWMutex
 	keys map[string]parsedKey
@@ -73,6 +81,9 @@ func Get(jwksURL string, opts Options) (*JWKS, error) {
 	j := &JWKS{
 		url:    jwksURL,
 		client: client,
+		ctx:    ctx,
+
+		onError: opts.RefreshErrorHandler,
 	}
 
 	if err := j.refresh(ctx); err != nil {
@@ -148,7 +159,25 @@ func (j *JWKS) backgroundRefresh(ctx context.Context, interval time.Duration, er
 	}
 }
 
+// RefreshIfOlder fetches the set now unless the last attempt was less than
+// interval ago. Concurrent callers wait for the running fetch. On failure the
+// current keys are kept.
+func (j *JWKS) RefreshIfOlder(interval time.Duration) {
+	j.fetchM.Lock()
+	defer j.fetchM.Unlock()
+
+	if time.Since(time.Unix(0, j.lastFetch.Load())) < interval {
+		return
+	}
+
+	if err := j.refresh(j.ctx); err != nil && j.onError != nil {
+		j.onError(err)
+	}
+}
+
 func (j *JWKS) refresh(ctx context.Context) error {
+	j.lastFetch.Store(time.Now().UnixNano())
+
 	keys, err := fetch(ctx, j.client, j.url)
 	if err != nil {
 		return err

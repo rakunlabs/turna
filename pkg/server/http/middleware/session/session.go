@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/rakunlabs/ok"
 	"golang.org/x/sync/singleflight"
@@ -95,6 +96,9 @@ type Session struct {
 	// dynamic holds the provider_source state; nil until the first refresh.
 	dynamic  atomic.Pointer[providerState] `cfg:"-"`
 	dynamicM sync.Mutex                    `cfg:"-"`
+	// sourceFailedAt is the last failed fetch before any provider_source list
+	// was loaded; guarded by dynamicM.
+	sourceFailedAt time.Time `cfg:"-"`
 
 	// refreshGroup collapses concurrent refreshes of the same token. Remote
 	// providers may rotate refresh tokens as single-use credentials, so one

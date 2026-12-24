@@ -36,6 +36,13 @@ type InfRevocationChecker interface {
 	TokenClaimsRevoked(ctx context.Context, jti, sid string) (bool, error)
 }
 
+// InfClaimsRevocationChecker is implemented by issuers that also revoke by
+// other claims, e.g. every token of a user signed in before a password change.
+// It is preferred over InfRevocationChecker.
+type InfClaimsRevocationChecker interface {
+	AccessClaimsRevoked(ctx context.Context, claims map[string]any) (bool, error)
+}
+
 // clientIDClaims hold the OAuth client a token was issued to, depending on
 // the provider: azp (OIDC, Keycloak), client_id (RFC 9068), cid (Okta) and
 // appid (Azure AD v1).
@@ -83,6 +90,11 @@ func (m *Session) ValidateAccessToken(ctx context.Context, raw string) (*claims.
 	customClaims := &claims.Custom{}
 	jwtToken, err := keyFunc.ParseWithClaims(raw, customClaims)
 	if err != nil {
+		// the key may belong to a provider that could not be loaded yet
+		if errors.Is(err, ErrKIDNotFound) && m.providersPending() {
+			err = errors.Join(errSessionUnavailable, err)
+		}
+
 		return nil, "", err
 	}
 
@@ -134,16 +146,23 @@ func checkAccessClaims(ctx context.Context, provider Provider, claimMap map[stri
 	}
 
 	if provider.CheckRevocation && issuer != nil {
-		if checker, ok := issuer.(InfRevocationChecker); ok {
+		var (
+			revoked bool
+			err     error
+		)
+		switch checker := issuer.(type) {
+		case InfClaimsRevocationChecker:
+			revoked, err = checker.AccessClaimsRevoked(ctx, claimMap)
+		case InfRevocationChecker:
 			jti, _ := claimMap["jti"].(string)
 			sid, _ := claimMap["sid"].(string)
-			revoked, err := checker.TokenClaimsRevoked(ctx, jti, sid)
-			if err != nil {
-				return errors.Join(errRevocationUnavailable, err)
-			}
-			if revoked {
-				return ErrTokenRevoked
-			}
+			revoked, err = checker.TokenClaimsRevoked(ctx, jti, sid)
+		}
+		if err != nil {
+			return errors.Join(errRevocationUnavailable, err)
+		}
+		if revoked {
+			return ErrTokenRevoked
 		}
 	}
 

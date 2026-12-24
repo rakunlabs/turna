@@ -21,6 +21,10 @@ const DefaultProviderSourceTTL = 30 * time.Second
 // provider cannot stall the request that triggered the refresh.
 const providerSourceFetchTimeout = 5 * time.Second
 
+// providerSourceRetryInterval is the pause between fetches while no provider
+// list has been loaded yet.
+const providerSourceRetryInterval = 5 * time.Second
+
 // ProviderSource makes the provider list dynamic: instead of (or on top of)
 // the static `provider` map, the session middleware pulls the UI-managed
 // provider list of an auth middleware ("session_providers" settings
@@ -79,6 +83,9 @@ type providerState struct {
 
 	// signature identifies the keyfunc-relevant part of the provider set.
 	signature string
+	// keyFuncFailed marks a state whose keyfunc could not be built for its
+	// providers (JWKS unreachable); the build is retried every ttl.
+	keyFuncFailed bool
 	// version is the source version (in-process snapshot version).
 	version uint64
 	// fetchedAt is the last URL fetch attempt (success or failure).
@@ -115,6 +122,18 @@ func (m *Session) InitProviderSource() error {
 	}
 
 	return nil
+}
+
+// providersPending reports whether provider_source providers or their keys
+// could not be loaded, so an unknown provider or key proves nothing.
+func (m *Session) providersPending() bool {
+	if m.ProviderSource == nil {
+		return false
+	}
+
+	st := m.dynamic.Load()
+
+	return st == nil || st.keyFuncFailed
 }
 
 // Providers returns the effective provider map: the static config overlaid
@@ -231,16 +250,27 @@ func (m *Session) refreshFromIssuer(src *ProviderSource) {
 		dynamic, version = sp.SessionProviders()
 	}
 
-	st := m.dynamic.Load()
-	if st != nil && st.version == version {
+	current := func() bool {
+		st := m.dynamic.Load()
+
+		return st != nil && st.version == version && (!st.keyFuncFailed || time.Since(st.fetchedAt) < src.ttl())
+	}
+	if current() {
 		return
 	}
 
-	m.dynamicM.Lock()
+	if st := m.dynamic.Load(); st != nil && st.version == version {
+		// only a keyfunc retry; others keep the last known state meanwhile
+		if !m.dynamicM.TryLock() {
+			return
+		}
+	} else {
+		m.dynamicM.Lock()
+	}
 	defer m.dynamicM.Unlock()
 
 	// double check under the lock
-	if st := m.dynamic.Load(); st != nil && st.version == version {
+	if current() {
 		return
 	}
 
@@ -270,8 +300,13 @@ func (m *Session) refreshFromURL(src *ProviderSource) {
 		return
 	}
 
+	// nothing loaded yet: retry soon, but not on every call of every request
+	if m.dynamic.Load() == nil && time.Since(m.sourceFailedAt) < min(src.ttl(), providerSourceRetryInterval) {
+		return
+	}
+
 	dynamic, version, err := fetchProviders(src)
-	now := time.Now()
+	now := time.Now() // after the fetch, a timeout must not eat the backoff
 	if err != nil {
 		slog.Warn("session: cannot fetch provider source", "url", src.URL, "error", err.Error())
 
@@ -280,6 +315,8 @@ func (m *Session) refreshFromURL(src *ProviderSource) {
 			next := *st
 			next.fetchedAt = now
 			m.dynamic.Store(&next)
+		} else {
+			m.sourceFailedAt = now
 		}
 
 		return
@@ -317,7 +354,7 @@ func (m *Session) applyDynamic(dynamic map[string]Provider, providerGroups map[s
 		fetchedAt:      now,
 	}
 
-	if old != nil && old.signature == st.signature {
+	if old != nil && old.signature == st.signature && !old.keyFuncFailed {
 		st.keyFunc = old.keyFunc
 		m.dynamic.Store(st)
 
@@ -328,8 +365,9 @@ func (m *Session) applyDynamic(dynamic map[string]Provider, providerGroups map[s
 	if err != nil {
 		slog.Error("session: cannot build keyfunc for dynamic providers", "error", err.Error())
 
-		// keep validating with what we had; the signature is stored so the
-		// next configuration change triggers another rebuild attempt.
+		// keep validating with what we had and retry after the ttl
+		st.keyFuncFailed = true
+		st.fetchedAt = time.Now()
 		if old != nil {
 			st.keyFunc = old.keyFunc
 		}

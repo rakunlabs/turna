@@ -150,7 +150,7 @@ func buildKeyFunc(ctx context.Context, providerMap map[string]Provider) (*JwkKey
 		})
 	}
 
-	opts := []OptionJWK{}
+	opts := []OptionJWK{WithClient(&http.Client{Timeout: jwksTimeout})}
 	if ctx != nil {
 		opts = append(opts, WithContext(ctx))
 	}
@@ -425,7 +425,7 @@ func (m *Session) serveAPIKey(next http.Handler, w http.ResponseWriter, r *http.
 	tcontext.Set(r, "claims", customClaims)
 	tcontext.Set(r, apiKeyAuthenticatedContextKey, true)
 	tcontext.Set(r, "provider", providerName)
-	addXUserHeader(r, customClaims, provider.XUser, provider.EmailVerifyCheck, provider.ClaimHeader)
+	m.setIdentityHeaders(r, customClaims, provider)
 
 	next.ServeHTTP(w, r)
 }
@@ -451,6 +451,10 @@ func (m *Session) refreshTokenData(r *http.Request, providerName string, token *
 func (m *Session) refreshTokenDataOnce(r *http.Request, providerName string, token *TokenData) ([]byte, error) {
 	provider, ok := m.GetProvider(providerName)
 	if !ok {
+		if m.providersPending() {
+			return nil, fmt.Errorf("provider %q is not loaded yet: %w", providerName, errSessionUnavailable)
+		}
+
 		return nil, fmt.Errorf("cannot find provider %q: %w", providerName, errProviderNotFound)
 	}
 
@@ -777,6 +781,22 @@ func (m *Session) stripIdentityHeaders(r *http.Request) {
 	}
 }
 
+// setIdentityHeaders sets the identity headers of provider from the validated
+// claims. Headers only another provider maps are removed, otherwise a client
+// could send them itself and upstream would trust them. Entries with an empty
+// claim merely delete a header and stay limited to their own provider.
+func (m *Session) setIdentityHeaders(r *http.Request, claim *claims.Custom, provider Provider) {
+	for _, other := range m.Providers() {
+		for header, claimName := range other.ClaimHeader {
+			if claimName != "" {
+				r.Header.Del(header)
+			}
+		}
+	}
+
+	addXUserHeader(r, claim, provider.XUser, provider.EmailVerifyCheck, provider.ClaimHeader)
+}
+
 var errNoSession = errors.New("session cookie not found")
 
 // cookieClaims validates the session cookie (refreshing the token when
@@ -806,26 +826,7 @@ func (m *Session) cookieClaims(w http.ResponseWriter, r *http.Request) (*claims.
 		return nil, "", nil, err
 	}
 
-	if !m.Action.Token.DisableRefresh {
-		v, err := IsRefreshNeed(token.AccessToken)
-		if err != nil {
-			return nil, "", nil, err
-		}
-
-		if v {
-			token, err = m.refreshSession(w, r, providerName, token)
-			if err != nil {
-				return nil, "", nil, err
-			}
-		}
-	}
-
-	customClaims, providerName, err := m.ValidateAccessToken(r.Context(), token.AccessToken)
-	if err != nil {
-		return nil, "", nil, err
-	}
-
-	return customClaims, providerName, token, nil
+	return m.validateSession(w, r, providerName, token)
 }
 
 // doOptional handles skip_paths requests: authentication is attempted with
@@ -857,7 +858,7 @@ func (m *Session) doOptional(next http.Handler, w http.ResponseWriter, r *http.R
 
 		tcontext.Set(r, "claims", customClaims)
 		tcontext.Set(r, "provider", providerName)
-		addXUserHeader(r, customClaims, provider.XUser, provider.EmailVerifyCheck, provider.ClaimHeader)
+		m.setIdentityHeaders(r, customClaims, provider)
 
 		if v, _ := tcontext.Get(r, CtxTokenHeaderKey).(bool); v {
 			r.Header.Del("Authorization")
@@ -896,7 +897,7 @@ func (m *Session) doOptional(next http.Handler, w http.ResponseWriter, r *http.R
 		tcontext.Set(r, "claims", customClaims)
 		tcontext.Set(r, apiKeyAuthenticatedContextKey, true)
 		tcontext.Set(r, "provider", providerName)
-		addXUserHeader(r, customClaims, provider.XUser, provider.EmailVerifyCheck, provider.ClaimHeader)
+		m.setIdentityHeaders(r, customClaims, provider)
 
 		next.ServeHTTP(w, r)
 
@@ -918,7 +919,7 @@ func (m *Session) doOptional(next http.Handler, w http.ResponseWriter, r *http.R
 
 	tcontext.Set(r, "claims", customClaims)
 	tcontext.Set(r, "provider", providerName)
-	addXUserHeader(r, customClaims, provider.XUser, provider.EmailVerifyCheck, provider.ClaimHeader)
+	m.setIdentityHeaders(r, customClaims, provider)
 
 	if v, _ := tcontext.Get(r, CtxTokenHeaderKey).(bool); v {
 		r.Header.Set("Authorization", "Bearer "+token.AccessToken)
@@ -1020,7 +1021,7 @@ func (m *Session) Do(next http.Handler, w http.ResponseWriter, r *http.Request) 
 
 				tcontext.Set(r, "claims", customClaims)
 				tcontext.Set(r, "provider", providerName)
-				addXUserHeader(r, customClaims, provider.XUser, provider.EmailVerifyCheck, provider.ClaimHeader)
+				m.setIdentityHeaders(r, customClaims, provider)
 
 				if v, _ := tcontext.Get(r, CtxTokenHeaderKey).(bool); v {
 					r.Header.Del("Authorization")
@@ -1080,35 +1081,8 @@ func (m *Session) Do(next http.Handler, w http.ResponseWriter, r *http.Request) 
 			return
 		}
 
-		// check if token is expired
-		if !m.Action.Token.DisableRefresh {
-			v, err := IsRefreshNeed(token.AccessToken)
-			if err != nil {
-				slog.Error("cannot check if token is expired", "error", err.Error())
-				m.redirectToLoginOrChallenge(w, r, true, true)
-
-				return
-			}
-
-			if v {
-				token, err = m.refreshSession(w, r, providerName, token)
-				if err != nil {
-					if IsUnavailable(err) {
-						m.sessionUnavailable(w, err)
-
-						return
-					}
-
-					slog.Error("cannot refresh token", "error", err.Error())
-					m.redirectToLoginOrChallenge(w, r, true, true)
-
-					return
-				}
-			}
-		}
-
-		// check if token is valid
-		customClaims, validatedProvider, err := m.ValidateAccessToken(r.Context(), token.AccessToken)
+		// refresh when needed and check if token is valid
+		customClaims, validatedProvider, token, err := m.validateSession(w, r, providerName, token)
 		if err != nil {
 			if IsUnavailable(err) {
 				m.sessionUnavailable(w, err)
@@ -1116,7 +1090,7 @@ func (m *Session) Do(next http.Handler, w http.ResponseWriter, r *http.Request) 
 				return
 			}
 
-			slog.Debug("token is not valid", "error", err.Error())
+			slog.Warn("session is not valid", "error", err.Error())
 			m.redirectToLoginOrChallenge(w, r, true, true)
 
 			return
@@ -1130,7 +1104,7 @@ func (m *Session) Do(next http.Handler, w http.ResponseWriter, r *http.Request) 
 		tcontext.Set(r, "claims", customClaims)
 		tcontext.Set(r, "provider", providerName)
 
-		addXUserHeader(r, customClaims, provider.XUser, provider.EmailVerifyCheck, provider.ClaimHeader)
+		m.setIdentityHeaders(r, customClaims, provider)
 
 		// add the access token to the request
 		if v, _ := tcontext.Get(r, CtxTokenHeaderKey).(bool); v {
@@ -1278,27 +1252,10 @@ func (m *Session) IsLogged(w http.ResponseWriter, r *http.Request) (*claims.Cust
 		return nil, false, err
 	}
 
-	// check if token is expired
-	if !m.Action.Token.DisableRefresh {
-		v, err := IsRefreshNeed(token.AccessToken)
-		if err != nil {
-			slog.Error("cannot check if token is expired", "error", err.Error())
-			return nil, false, err
-		}
-
-		if v {
-			token, err = m.refreshSession(w, r, providerName, token)
-			if err != nil {
-				slog.Error("cannot refresh token", "error", err.Error())
-				return nil, false, err
-			}
-		}
-	}
-
-	// check if token is valid
-	customClaim, _, err := m.ValidateAccessToken(r.Context(), token.AccessToken)
+	// refresh when needed and check if token is valid
+	customClaim, _, _, err := m.validateSession(w, r, providerName, token)
 	if err != nil {
-		slog.Debug("token is not valid", "error", err.Error())
+		slog.Warn("session is not valid", "error", err.Error())
 		return nil, false, err
 	}
 

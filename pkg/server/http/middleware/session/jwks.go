@@ -30,6 +30,14 @@ var asymmetricMethods = []string{
 	"EdDSA",
 }
 
+const (
+	// jwksTimeout bounds one JWK Set fetch.
+	jwksTimeout = 10 * time.Second
+	// jwksUnknownKIDInterval is the minimum time between fetches of one JWK
+	// Set caused by unknown key ids, which anyone can send.
+	jwksUnknownKIDInterval = 10 * time.Second
+)
+
 type InfProviderCert interface {
 	GetCertURL() string
 	GetName() string
@@ -114,7 +122,9 @@ func (k *KeyFuncMulti) KeySelectorFirst(multiJWKS *MultipleJWKS, token *jwt.Toke
 	return v.Key, nil
 }
 
-// KeySelectorFirst returns the first key found in the multiple JWK Sets.
+// KeySelectorFirst returns the first key found in the multiple JWK Sets. When
+// no set knows the key, the sets are fetched again (rate limited) to pick up
+// rotated keys before their next background refresh.
 func KeySelectorFirst(multiJWKS *MultipleJWKS, token *jwt.Token) (*KeyFound, error) {
 	for _, name := range multiJWKS.order {
 		key, err := multiJWKS.sets[name].Keyfunc(token)
@@ -125,6 +135,21 @@ func KeySelectorFirst(multiJWKS *MultipleJWKS, token *jwt.Token) (*KeyFound, err
 			}, nil
 		}
 	}
+
+	if kid, _ := token.Header["kid"].(string); kid != "" {
+		for _, name := range multiJWKS.order {
+			set := multiJWKS.sets[name]
+			set.RefreshIfOlder(jwksUnknownKIDInterval)
+
+			if key, err := set.Keyfunc(token); err == nil {
+				return &KeyFound{
+					Key:  key,
+					Name: name.Name,
+				}, nil
+			}
+		}
+	}
+
 	return nil, fmt.Errorf("failed to find key ID in multiple JWKS: %w", ErrKIDNotFound)
 }
 
