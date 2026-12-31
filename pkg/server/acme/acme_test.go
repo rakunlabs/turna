@@ -268,3 +268,16 @@ func TestHTTPChallengePassThrough(t *testing.T) {
 		t.Fatal("nil manager handled request")
 	}
 }
+
+func TestNoDNSSolverWithoutDNS(t *testing.T) {
+	m, err := New(t.Context(), &ACME{Domains: []string{"app.example.com"}, CacheDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Stop()
+
+	// certmagic compares the interface, so a typed nil would enable dns-01.
+	if m.issuer.DNS01Solver != nil {
+		t.Fatalf("dns-01 solver without dns: %#v", m.issuer.DNS01Solver)
+	}
+}

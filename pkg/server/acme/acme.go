@@ -202,11 +202,16 @@ func newManager(ctx context.Context, a *ACME) (*Manager, error) {
 		return nil, errors.New("all challenges are disabled")
 	}
 
-	var solver *certmagic.DNS01Solver
+	// An interface: a nil *certmagic.DNS01Solver in the issuer would count as
+	// a configured solver and dns-01 would be tried with it.
+	var solver acmez.Solver
 	if a.DNS != nil {
-		if solver, err = a.DNS.solver(); err != nil {
+		dnsSolver, err := a.DNS.solver()
+		if err != nil {
 			return nil, err
 		}
+
+		solver = dnsSolver
 	}
 
 	var decision func(ctx context.Context, name string) error
