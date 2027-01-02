@@ -5,11 +5,13 @@ allowBuilds:
   '@parcel/watcher': false
 
 overrides:
-  # GHSA for minimatch globparts amplification, fixed in 11.0.1; 11.0.10 fixes GHSA-3924-r96c-gp9w.
-  'minimatch@>=7.0.0 <11.0.10': ^11.0.10
-  # Dev-only transitive fixes (eslint, vite-plugin-html, gh-pages, terser).
+  # GHSA-p9q2-3w37-w9wr and GHSA-69rp-mmxg-f33g.
+  'minimatch@>=7.0.0 <11.0.25': ^11.0.25
+  '@isaacs/nonrecursive-glob-match@<1.1.11': ^1.1.11
+  # GHSA-2xrw-5p2q-h55j.
+  'js-yaml@>=4.0.0 <4.3.3': ^4.3.3
+  # Dev-only transitive fixes (eslint, stylelint, gh-pages, terser).
   'cross-spawn@<7.1.1': ^7.1.1
-  'css-what@<8.1.0': ^8.1.0
   'semver@>=7.0.0 <7.8.6': ^7.8.6
   'semver@<6.3.2': ^6.3.2
   'terser@<5.51.3': ^5.51.3

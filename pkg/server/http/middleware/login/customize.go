@@ -225,7 +225,7 @@ func (m *Login) customizeIndex(index []byte) ([]byte, error) {
 	}
 	if refs["favicon"] != "" {
 		replaces = append(replaces, [2]string{
-			`<link rel="icon" type="image/svg+xml" href="./logo.svg"/>`,
+			`<link rel="icon" type="image/svg+xml" href="./logo.svg" />`,
 			`<link rel="icon" href="` + html.EscapeString(refs["favicon"]) + `"/>`,
 		})
 	}
