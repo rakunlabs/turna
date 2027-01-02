@@ -50,9 +50,9 @@ EOF
 
 turna() {
 	log "building turna:conformance for linux/$ARCH"
-	mkdir -p "$WORK/image"
-	(cd "$REPO" && CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" go build -trimpath -ldflags="-s -w" -o "$WORK/image/turna" ./cmd/turna)
-	docker build -q -t turna:conformance -f "$REPO/ci/alpine.Dockerfile" "$WORK/image" >/dev/null
+	mkdir -p "$WORK/image/linux/$ARCH"
+	(cd "$REPO" && CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" go build -trimpath -ldflags="-s -w" -o "$WORK/image/linux/$ARCH/turna" ./cmd/turna)
+	docker build -q --platform "linux/$ARCH" -t turna:conformance -f "$REPO/ci/alpine.Dockerfile" "$WORK/image" >/dev/null
 	kind load docker-image turna:conformance --name "$CLUSTER" >/dev/null
 
 	log "deploying turna"

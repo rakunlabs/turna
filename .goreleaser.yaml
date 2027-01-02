@@ -35,6 +35,9 @@ builds:
       - amd64
       - arm
       - arm64
+    goarm:
+      - "6"
+      - "7"
     ignore:
       - goos: windows
         goarch: arm
@@ -53,11 +56,11 @@ archives:
       {{- if .Arm }}v{{ .Arm }}{{ end }}
     format_overrides:
       - goos: windows
-        format: zip
+        formats: [zip]
 checksum:
   name_template: "{{ .ProjectName }}-{{ .Version }}-checksums.txt"
 snapshot:
-  name_template: "{{ incpatch .Version }}-next"
+  version_template: "{{ incpatch .Version }}-next"
 changelog:
   sort: asc
   use: github
@@ -87,21 +90,31 @@ changelog:
     - title: Other work
       order: 9999
 
-dockers:
-  - image_templates:
-      - "ghcr.io/rakunlabs/turna:{{ .Tag }}"
-      - "ghcr.io/rakunlabs/turna:{{ .Tag }}-alpine"
-      - "ghcr.io/rakunlabs/turna:{{ .Tag }}-alpine3.25.1"
-      - "ghcr.io/rakunlabs/turna:latest"
+dockers_v2:
+  - images:
+      - ghcr.io/rakunlabs/turna
+    tags:
+      - "{{ .Tag }}"
+      - "{{ .Tag }}-alpine"
+      - "{{ .Tag }}-alpine3.25.1"
+      - latest
     dockerfile: ci/alpine.Dockerfile
-    build_flag_templates:
+    platforms:
+      - linux/amd64
+      - linux/arm64
+      - linux/arm/v7
+      - linux/arm/v6
+    flags:
       - "--pull"
-      - "--label=io.artifacthub.package.readme-url=https://raw.githubusercontent.com/rakunlabs/turna/main/README.md"
-      - '--label=io.artifacthub.package.maintainers=[{"name":"Eray Ates","email":"eates23@gmail.com"}]'
-      - "--label=io.artifacthub.package.license=MIT"
-      - "--label=org.opencontainers.image.description=swiss knife for services"
-      - "--label=org.opencontainers.image.created={{.Date}}"
-      - "--label=org.opencontainers.image.name={{.ProjectName}}"
-      - "--label=org.opencontainers.image.revision={{.FullCommit}}"
-      - "--label=org.opencontainers.image.version={{.Version}}"
-      - "--label=org.opencontainers.image.source={{.GitURL}}"
+    labels: &image_metadata
+      io.artifacthub.package.readme-url: https://raw.githubusercontent.com/rakunlabs/turna/main/README.md
+      io.artifacthub.package.maintainers: '[{"name":"Eray Ates","email":"eates23@gmail.com"}]'
+      io.artifacthub.package.license: MIT
+      org.opencontainers.image.description: swiss knife for services
+      org.opencontainers.image.created: "{{ .Date }}"
+      org.opencontainers.image.name: "{{ .ProjectName }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.source: "{{ .GitURL }}"
+    # registries read the metadata of multi-platform images from the index
+    annotations: *image_metadata

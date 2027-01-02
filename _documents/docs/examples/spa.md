@@ -15,7 +15,7 @@ The platform is one host, `https://apps.example.com`, with a gateway in front:
 The Turna image only holds the binary at `/turna`, with `/` as working directory, so the frontend build can be added to it directly.
 
 ```dockerfile
-FROM node:22-alpine AS build
+FROM node:24-alpine AS build
 WORKDIR /src
 COPY . .
 RUN corepack enable && pnpm install --frozen-lockfile && pnpm build

@@ -16,7 +16,9 @@ build: ## Build the binary
 
 .PHONY: build-container
 build-container: build ## Build the container image with test tag
-	docker build --platform=linux/amd64 -t $(PROJECT):test -f ci/alpine.Dockerfile dist/turna_linux_amd64_v1/
+	mkdir -p dist/docker/linux/amd64
+	cp dist/turna_linux_amd64_v1/$(PROJECT) dist/docker/linux/amd64/
+	docker build --platform=linux/amd64 -t $(PROJECT):test -f ci/alpine.Dockerfile dist/docker
 
 .PHONY: docs
 docs: ## Run documentation dev server

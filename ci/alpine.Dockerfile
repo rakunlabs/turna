@@ -4,5 +4,6 @@ FROM $ALPINE
 
 RUN apk --no-cache --no-progress add tzdata ca-certificates
 
-COPY turna /
+ARG TARGETPLATFORM
+COPY $TARGETPLATFORM/turna /
 ENTRYPOINT [ "/turna" ]
